@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>SnipHDR</AssemblyName>
+    <RootNamespace>SnipHdr.App</RootNamespace>
+    <!-- Per-monitor DPI awareness: physical pixels everywhere, and Desktop Duplication requires it. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>SnipHDR.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
+    <ProjectReference Include="..\SnipHdr.Core\SnipHdr.Core.csproj" />
+    <ProjectReference Include="..\SnipHdr.Platform\SnipHdr.Platform.csproj" />
+  </ItemGroup>
+
+  <!-- HDR AVIF: libavif + libaom and SnipHDR's shim, built by native\build.ps1. -->
+  <ItemGroup>
+    <None Include="..\..\native\bin\*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+
+</Project>

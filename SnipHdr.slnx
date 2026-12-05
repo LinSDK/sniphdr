@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SnipHdr.App/SnipHdr.App.csproj" />
+    <Project Path="src/SnipHdr.Core/SnipHdr.Core.csproj" />
+    <Project Path="src/SnipHdr.Handler/SnipHdr.Handler.csproj" />
+    <Project Path="src/SnipHdr.Platform/SnipHdr.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SnipHdr.Core.Tests/SnipHdr.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/SnipHdr.Lab/SnipHdr.Lab.csproj" />
+  </Folder>
+</Solution>

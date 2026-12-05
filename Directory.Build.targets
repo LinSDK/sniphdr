@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Release builds (installer\build-release.ps1) pass PatchedRuntimeVersion to ship a newer .NET runtime patch than
+    this SDK bundles: the self-contained app's runtime and the Native AOT handler's compiler and runtime.
+  -->
+  <ItemGroup Condition="'$(PatchedRuntimeVersion)' != ''">
+    <KnownFrameworkReference Update="Microsoft.NETCore.App" LatestRuntimeFrameworkVersion="$(PatchedRuntimeVersion)" />
+    <KnownRuntimePack Update="Microsoft.NETCore.App" LatestRuntimeFrameworkVersion="$(PatchedRuntimeVersion)" />
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="$(PatchedRuntimeVersion)" />
+  </ItemGroup>
+</Project>

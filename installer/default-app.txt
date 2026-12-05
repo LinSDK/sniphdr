@@ -1,0 +1,19 @@
+One more step: choose SnipHDR for Win+Shift+S
+
+Why this is needed
+When you press Win+Shift+S, Windows doesn't start Snipping Tool directly. It opens an "ms-screenclip" link, and whichever app is chosen for that link takes the screenshot. Choosing SnipHDR for that link is what lets SnipHDR fix your HDR screenshots. Windows only lets you make this choice yourself, in Settings, so the installer can't do it for you.
+
+What changes when you choose SnipHDR
+- Win+Shift+S opens SnipHDR's snipping overlay. It looks and works like Snipping Tool's, but the screenshots have the right colours.
+- Screen recording, Text Extractor and other Snipping Tool features are handed to Snipping Tool, unchanged.
+- When HDR is off, or SnipHDR is switched off from its tray icon, SnipHDR hands everything to Snipping Tool.
+- Snipping Tool itself is not changed or removed. You can still open it from the Start menu.
+- The Print Screen keys work through SnipHDR either way. Only Win+Shift+S needs this choice.
+
+How to choose it
+1. On the next page, leave "Choose SnipHDR for Win+Shift+S" ticked and click Finish. Settings opens at SnipHDR's page.
+2. Click the app shown for ms-screenclip (it says Snipping Tool) and pick SnipHDR.
+
+If you skip this, you can do it later from SnipHDR's tray icon menu ("Make Win+Shift+S use SnipHDR...").
+
+To undo it, pick Snipping Tool there again, or uninstall SnipHDR. Uninstalling gives Win+Shift+S back to Snipping Tool.

@@ -1,0 +1,102 @@
+# SnipHDR
+
+**A patch for Snipping Tool's HDR screenshots.**
+
+With HDR turned on in Windows 11, screenshots from Win+Shift+S come out washed out: white turns grey, shadows lift and colours fade. SnipHDR fixes that. Win+Shift+S, Print Screen, Win+Print Screen and Alt+Print Screen keep working as before, with the same overlay and the same results, but the screenshots look like your screen.
+
+> SnipHDR is a separate app, not a modification. It doesn't change any Windows or Snipping Tool files, and it registers only for your user account. Uninstall it and everything is back to stock. SnipHDR is not made by or affiliated with Microsoft; "Snipping Tool" and "Windows" are Microsoft's trademarks.
+
+![Snipping Tool vs SnipHDR with HDR on](docs/edge-hdr-video-before-after.png)
+
+More comparisons: [games with Auto HDR](docs/genshin-before-after.png), [text next to HDR photos](docs/cleartype-text-before-after.png).
+
+## What it does
+
+- **Same shortcuts, same overlay.** Win+Shift+S opens a snipping overlay that copies Snipping Tool's: Rectangle, Window, Full screen and Freeform, plus the colour picker. Esc cancels. Recording and Text Extractor are passed straight to Snipping Tool.
+- **Same results.** Snips go to the clipboard and to `Pictures\Screenshots`, and a notification opens the snip in Snipping Tool's editor. Print Screen and Win+Print Screen save the whole screen. Alt+Print Screen copies the active window.
+- **Correct colours.**
+  - Normal (SDR) content comes out the way it looks with HDR off: in testing, 99.97% or more of pixels were identical to an HDR-off screenshot, at every SDR brightness setting.
+  - HDR content (HDR video, HDR photos in browsers, games) is mapped back to SDR from the HDR frame.
+  - Auto HDR games come out close to HDR-off, though not identical, since Auto HDR isn't exactly reversible.
+- **Only when needed.** If no display has HDR on, SnipHDR steps aside and Windows handles every shortcut.
+- **Optional HDR files.** Besides the normal PNG, SnipHDR can save the screenshot with its full HDR brightness:
+
+  | Format | File | Notes |
+  |---|---|---|
+  | JPEG XR | `.jxr` | Exact copy of what Windows drew (16-bit float, lossless). Opens as HDR in the Windows Photos app. The format Xbox Game Bar uses for HDR captures. |
+  | AVIF | `.avif` | 10-bit HDR10 (PQ, BT.2020), full colour resolution, lossless coding. Smallest. Photos, Edge and Chrome. |
+  | PNG (HDR) | ` HDR.png` | 16-bit HDR10 PNG with a `cICP` tag, lossless. Edge and Chrome. Apps that don't read the tag, including Photos, show it grey. |
+
+  Viewers that don't support HDR (Firefox, most image viewers) show HDR files too dark or grey; that's the viewer, not the file.
+
+### Tray icon
+
+| Icon | Meaning |
+|---|---|
+| Black (white on a dark taskbar) | Off, or HDR is off: Windows handles every shortcut |
+| Red | On: fixing HDR screenshots |
+| Green | On, and saving HDR files too |
+
+Right-click the icon for:
+- **Apply SnipHDR Fix**, to turn it on or off.
+- **Save HDR File**, to tick JPEG XR, AVIF and/or PNG (HDR).
+- **Exit**.
+
+## Install
+
+1. Download `SnipHDR-0.0.1-Setup.exe` from [Releases](Releases/) and run it.
+   - It installs to Program Files, so Windows asks for administrator approval.
+   - SnipHDR sees your screen and responds to Print Screen. Installing it where only administrators can change files means other programs can't swap it out.
+2. **Choose SnipHDR for Win+Shift+S.** On the last page, leave **Choose SnipHDR for Win+Shift+S** ticked. Settings opens at SnipHDR's page: click the app shown for `ms-screenclip` (Snipping Tool) and pick **SnipHDR**.
+3. That's it. SnipHDR starts with Windows unless you untick that option.
+
+### What choosing SnipHDR for Win+Shift+S means
+
+Win+Shift+S doesn't start Snipping Tool directly. Windows opens an `ms-screenclip` link, and whichever app is chosen for that link takes the screenshot. Windows only lets you make that choice yourself, in Settings.
+
+- **When you choose SnipHDR:** Win+Shift+S opens SnipHDR's overlay instead of Snipping Tool's.
+- **Still Snipping Tool's:** screen recording, Text Extractor, and everything else while HDR is off or SnipHDR is switched off.
+- **Not affected:** Snipping Tool itself isn't changed or removed. The Print Screen keys work through SnipHDR either way.
+- **To undo:** pick Snipping Tool again in Settings > Apps > Default apps > SnipHDR, or uninstall SnipHDR.
+
+**Requirements:** Windows 11 (or Windows 10 1903 or later), 64-bit, and an HDR display to make a difference. .NET is included.
+
+**Uninstall:** Settings > Apps > Installed apps > SnipHDR. Uninstalling also clears SnipHDR as the Win+Shift+S app, so Win+Shift+S goes back to Snipping Tool. Your settings and log stay in `%LOCALAPPDATA%\SnipHDR`; delete that folder if you want them gone.
+
+## Known limitations
+
+- Tested on one 4K HDR monitor. Multiple monitors, and mixes of HDR and SDR monitors, should work but haven't been tested yet.
+- Auto HDR games come out close to HDR-off, not identical.
+- HDR files are saved only for snips entirely on HDR displays.
+
+## Building from source
+
+The source is laid out like this:
+
+| Folder | Contents |
+|---|---|
+| `src/SnipHdr.App` | The tray app, overlay and outputs (C#, .NET 10) |
+| `src/SnipHdr.Handler` | The tiny native-code program Windows starts for Win+Shift+S |
+| `src/SnipHdr.Core` | Colour conversion and HDR repair, unit-tested |
+| `src/SnipHdr.Platform` | Screen capture, displays, encoders |
+| `native/` | libavif + libaom (built from source via vcpkg) and the AVIF shim |
+| `installer/` | Inno Setup script and the release build |
+| `tests/`, `tools/` | Unit tests; the measurement lab used for the validation report |
+| `docs/` | [Validation report](docs/validation-report.md) and comparison images |
+
+You need:
+- .NET 10 SDK
+- Visual Studio 2022 Build Tools with the C++ workload and vcpkg
+- Inno Setup 6, for the installer
+
+Then run:
+
+```powershell
+installer\build-release.ps1
+```
+
+It builds the native libraries on the first run, then runs the tests, publishes the app and writes `Releases\SnipHDR-<version>-Setup.exe`. The version number lives in `Directory.Build.props`.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).

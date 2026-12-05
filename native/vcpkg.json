@@ -1,0 +1,8 @@
+{
+  "name": "sniphdr-native",
+  "version": "1.0.0",
+  "description": "Native libraries SnipHDR ships: libavif with the libaom encoder, for HDR AVIF snips.",
+  "dependencies": [
+    { "name": "libavif", "features": [ "aom" ] }
+  ]
+}
