@@ -17,16 +17,17 @@ namespace SnipHdr.App.Resident;
 internal sealed class ResidentApp
 {
     private const string WindowClass = "SnipHDR.Resident";
-    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_WIN_PRINTSCREEN = WM_APP + 3;
+    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_PRINTSCREEN = WM_APP + 3, WM_KEYS_QUERY = WM_APP + 4;
     private const uint WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E, WM_CONTEXTMENU = 0x7B;
-    private const uint WM_HOTKEY = 0x312, WM_TIMER = 0x113, WM_DPICHANGED = 0x2E0, WM_CLOSE = 0x10;
-    private const uint NIN_SELECT = 0x400, NIN_KEYSELECT = 0x401;
-    private const int HotkeyPrintScreen = 1, HotkeyAltPrintScreen = 2, StateTimer = 1;
+    private const uint WM_TIMER = 0x113, WM_DPICHANGED = 0x2E0, WM_CLOSE = 0x10, WM_HOTKEY = 0x312;
+    private const int HotkeyPrintScreen = 1, HotkeyAltPrintScreen = 2;
     private const uint MOD_ALT = 0x1, MOD_NOREPEAT = 0x4000, VK_SNAPSHOT = 0x2C;
+    private const uint NIN_SELECT = 0x400, NIN_KEYSELECT = 0x401;
+    private const int StateTimer = 1;
 
     private enum Command
     {
-        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng,
+        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng, Autostart,
     }
 
     private readonly AppSettings _settings = AppSettings.Load();
@@ -36,7 +37,10 @@ internal sealed class ResidentApp
     private IntPtr _window, _icon;
     private KeyboardHook? _hook;
     private volatile bool _engaged;
-    private bool _anyHdr, _altRegistered, _printScreenRegistered, _isDefault = true, _stateKnown;
+    private bool _anyHdr, _isDefault = true, _stateKnown, _printScreenOpensSnip, _rehookOnNextTick;
+    private bool _hotkeyPlain, _hotkeyAlt, _hotkeyFailureLogged;
+    private Process? _keyHelper;
+    private int _keyHelperStarts;
     private int _busy;
 
     public ResidentApp() => _procedure = WindowProcedure;
@@ -70,6 +74,7 @@ internal sealed class ResidentApp
         });
         SetTimer(_window, StateTimer, 5000, IntPtr.Zero);
         Program.Log($"resident: {(_settings.Enabled ? "on" : "off")}, HDR {(_anyHdr ? "on" : "off")}, {ShortcutState}, default handler {_isDefault}");
+        StartKeyHelper();
 
         if (firstLink is not null)
             HandleLink(firstLink);
@@ -93,17 +98,39 @@ internal sealed class ResidentApp
     {
         switch (message)
         {
-            case WM_HOTKEY when wParam == HotkeyPrintScreen:
-                StartJob("PrtScn", () => SnipJobs.Screenshot(flash: false, "PrtScn", _settings.SaveHdrFiles));
+            case WM_KEYS_QUERY:
+                // SnipHdr.Keys offers a Print Screen press it saw (it also sees them over administrator windows).
+                if (!_engaged)
+                    return IntPtr.Zero;
+                PostMessage(_window, WM_PRINTSCREEN, wParam, IntPtr.Zero);
+                return (IntPtr)1;
+
+            case WM_HOTKEY:
+                // Only reaches here when the keyboard hook didn't see the key: an administrator window (a game run as
+                // admin, Task Manager) is in front, and Windows keeps those keys from non-admin hooks.
+                if (_engaged && (int)wParam is HotkeyPrintScreen or HotkeyAltPrintScreen)
+                    PostMessage(_window, WM_PRINTSCREEN, (IntPtr)(int)((int)wParam == HotkeyAltPrintScreen ? PrintScreenKey.Alt : PrintScreenKey.Plain), IntPtr.Zero);
                 return IntPtr.Zero;
 
-            case WM_HOTKEY when wParam == HotkeyAltPrintScreen:
-                IntPtr active = Platform.Windows.WindowList.RootOf(GetForegroundWindow());
-                StartJob("Alt+PrtScn", () => SnipJobs.ActiveWindow(active));
-                return IntPtr.Zero;
+            case WM_PRINTSCREEN:
+                switch ((PrintScreenKey)(int)wParam)
+                {
+                    case PrintScreenKey.Plain when _printScreenOpensSnip:
+                        // "Use the Print Screen key to open screen capture" is on: PrtScn opens the snip overlay, like Win+Shift+S.
+                        StartSnip(null, "PrtScn");
+                        break;
+                    case PrintScreenKey.Plain:
+                        StartJob("PrtScn", () => SnipJobs.Screenshot(flash: false, "PrtScn", _settings.SaveHdrFiles));
+                        break;
+                    case PrintScreenKey.Win:
+                        StartJob("Win+PrtScn", () => SnipJobs.Screenshot(flash: true, "Win+PrtScn", _settings.SaveHdrFiles));
+                        break;
+                    case PrintScreenKey.Alt:
+                        IntPtr active = Platform.Windows.WindowList.RootOf(GetForegroundWindow());
+                        StartJob("Alt+PrtScn", () => SnipJobs.ActiveWindow(active));
+                        break;
+                }
 
-            case WM_WIN_PRINTSCREEN:
-                StartJob("Win+PrtScn", () => SnipJobs.Screenshot(flash: true, "Win+PrtScn", _settings.SaveHdrFiles));
                 return IntPtr.Zero;
 
             case WM_LINK:
@@ -138,7 +165,10 @@ internal sealed class ResidentApp
         }
 
         if (message == _taskbarCreated && _taskbarCreated != 0)
+        {
             AddTrayIcon(); // Explorer restarted
+            Rehook("Explorer restarted");
+        }
 
         return DefWindowProc(hwnd, message, wParam, lParam);
     }
@@ -149,10 +179,6 @@ internal sealed class ResidentApp
         Program.Log($"link {link} -> {request.Route}{(request.Mode is { } m ? $" ({m})" : "")}");
         switch (request.Route)
         {
-            case ScreenClipRoute.Screenshot when _engaged:
-                StartJob("PrtScn link", () => SnipJobs.Screenshot(flash: false, "PrtScn link", _settings.SaveHdrFiles));
-                break;
-
             case ScreenClipRoute.Snip when _engaged:
                 StartSnip(request.Mode, request.Source);
                 break;
@@ -197,6 +223,12 @@ internal sealed class ResidentApp
     /// <summary>Follows the On switch, HDR and the default-handler choice. SnipHDR steps aside (hands everything to Windows) when off or when no display has HDR on.</summary>
     private void RefreshState()
     {
+        if (_keyHelper is not null && KeyHelperStopped())
+        {
+            Program.Log("SnipHdr.Keys stopped; starting it again");
+            StartKeyHelper();
+        }
+
         bool anyHdr;
         try
         {
@@ -236,36 +268,114 @@ internal sealed class ResidentApp
                 UpdateTrayIcon(NIM_MODIFY);
         }
 
+        // "Use the Print Screen key to open screen capture": when it changes, Windows hooks PrtScn again, ahead of
+        // SnipHDR, so SnipHDR hooks again too: now, and once more on the next tick in case Windows was slower.
+        bool opensSnip = PrintScreenOpensSnip();
+        if (opensSnip != _printScreenOpensSnip || _rehookOnNextTick)
+        {
+            bool changed = opensSnip != _printScreenOpensSnip;
+            _printScreenOpensSnip = opensSnip;
+            _rehookOnNextTick = changed && _stateKnown;
+            if (_stateKnown)
+                Rehook(changed ? $"Windows' Print Screen setting changed (PrtScn {(opensSnip ? "opens the snip overlay" : "saves the screen")})" : null);
+        }
+
         _stateKnown = true;
     }
 
     /// <summary>
-    /// While engaged, SnipHDR owns PrtScn, Alt+PrtScn (hotkeys) and Win+PrtScn (keyboard hook). Otherwise all three
-    /// are released, so Windows handles them exactly as without SnipHDR.
+    /// Starts SnipHdr.Keys, which catches Print Screen while an administrator window is in front (see its Program).
+    /// Windows only starts it once the installer has signed it; without it, SnipHDR's own hook and hotkeys still work
+    /// everywhere else. Restarted if it stops, a few times at most.
     /// </summary>
+    private void StartKeyHelper()
+    {
+        if ((_keyHelper is not null && !KeyHelperStopped()) || _keyHelperStarts >= 3)
+            return;
+        string path = Path.Combine(AppContext.BaseDirectory, "SnipHdr.Keys.exe");
+        if (!File.Exists(path))
+            return;
+
+        _keyHelperStarts++;
+        try
+        {
+            // Through the shell: Windows grants UI Access only to programs started that way.
+            _keyHelper = Process.Start(new ProcessStartInfo(path, $"--parent {Environment.ProcessId}") { UseShellExecute = true });
+            Program.Log("Print Screen over administrator windows: on (SnipHdr.Keys started)");
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            _keyHelperStarts = 3; // won't start (not signed, or not in Program Files): don't keep trying
+            Program.Log($"Print Screen over administrator windows: off, SnipHdr.Keys didn't start ({e.Message})");
+        }
+    }
+
+    private bool KeyHelperStopped()
+    {
+        try { return _keyHelper!.HasExited; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // can't tell: assume running
+    }
+
+    private static bool PrintScreenOpensSnip()
+        => Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Keyboard", "PrintScreenKeyForSnippingEnabled", 0) is int on && on != 0;
+
+    /// <summary>Re-installs the keyboard hook so SnipHDR sees Print Screen before Windows does again.</summary>
+    private void Rehook(string? reason)
+    {
+        if (!_engaged)
+            return;
+        _hook?.Dispose();
+        _hook = null;
+        UpdateShortcuts();
+        if (reason is not null)
+            Program.Log($"keyboard hook renewed: {reason}");
+    }
+
+    /// <summary>
+    /// While engaged, SnipHDR takes PrtScn, Win+PrtScn and Alt+PrtScn with its keyboard hook. Otherwise the hook is
+    /// removed, so Windows handles them exactly as without SnipHDR.
+    /// </summary>
+    /// <remarks>
+    /// PrtScn and Alt+PrtScn are also registered as hotkeys, for when an administrator window is in front: Windows
+    /// doesn't pass keys to a non-admin hook then, but it still delivers hotkeys. When the hook takes a key it never
+    /// reaches the hotkey, so nothing runs twice. Win+PrtScn can't be registered (Explorer owns it).
+    /// </remarks>
     private void UpdateShortcuts()
     {
         if (_engaged)
         {
-            if (!_printScreenRegistered && !(_printScreenRegistered = RegisterHotKey(_window, HotkeyPrintScreen, MOD_NOREPEAT, VK_SNAPSHOT)))
-                Program.Log($"PrtScn is taken by another app (error {Marshal.GetLastWin32Error()}); Windows keeps handling it");
-            if (!_altRegistered)
-                _altRegistered = RegisterHotKey(_window, HotkeyAltPrintScreen, MOD_ALT | MOD_NOREPEAT, VK_SNAPSHOT);
-            _hook ??= new KeyboardHook(() => _engaged, () => PostMessage(_window, WM_WIN_PRINTSCREEN, IntPtr.Zero, IntPtr.Zero));
+            _hook ??= new KeyboardHook(which =>
+            {
+                if (!_engaged)
+                    return false;
+                PostMessage(_window, WM_PRINTSCREEN, (IntPtr)(int)which, IntPtr.Zero);
+                return true;
+            });
+
+            if (!_hotkeyPlain)
+                _hotkeyPlain = RegisterHotKey(_window, HotkeyPrintScreen, MOD_NOREPEAT, VK_SNAPSHOT);
+            if (!_hotkeyAlt)
+                _hotkeyAlt = RegisterHotKey(_window, HotkeyAltPrintScreen, MOD_ALT | MOD_NOREPEAT, VK_SNAPSHOT);
+            if ((!_hotkeyPlain || !_hotkeyAlt) && !_hotkeyFailureLogged)
+            {
+                _hotkeyFailureLogged = true;
+                Program.Log($"hotkeys for admin windows: PrtScn {(_hotkeyPlain ? "ok" : "taken by another app")}, Alt+PrtScn {(_hotkeyAlt ? "ok" : "taken by another app")}");
+            }
         }
         else
         {
-            if (_printScreenRegistered)
-                _printScreenRegistered = !UnregisterHotKey(_window, HotkeyPrintScreen);
-            if (_altRegistered)
-                _altRegistered = !UnregisterHotKey(_window, HotkeyAltPrintScreen);
             _hook?.Dispose();
             _hook = null;
+            if (_hotkeyPlain)
+                UnregisterHotKey(_window, HotkeyPrintScreen);
+            if (_hotkeyAlt)
+                UnregisterHotKey(_window, HotkeyAltPrintScreen);
+            _hotkeyPlain = _hotkeyAlt = _hotkeyFailureLogged = false;
         }
     }
 
     private string ShortcutState => _engaged
-        ? $"SnipHDR handles Win+Shift+S, {(_printScreenRegistered ? "PrtScn" : "not PrtScn (taken)")}, Win+PrtScn, {(_altRegistered ? "Alt+PrtScn" : "not Alt+PrtScn (taken)")}"
+        ? $"SnipHDR handles Win+Shift+S, PrtScn ({(_printScreenOpensSnip ? "snip overlay" : "whole screen")}), Win+PrtScn, Alt+PrtScn"
         : "Windows handles every shortcut";
     private string Tooltip => !_settings.Enabled ? "SnipHDR: off"
         : !_anyHdr ? "SnipHDR: on, waiting for HDR"
@@ -289,8 +399,9 @@ internal sealed class ResidentApp
         Append(formats, Command.HdrPng, "PNG (HDR)\t HDR.png", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.Png));
         AppendMenu(menu, 0x10 /* MF_POPUP */ | (_settings.Enabled ? 0 : 0x3u /* MF_GRAYED */), (UIntPtr)(nuint)formats, "Save HDR File");
 
-        if (_settings.Enabled && !_isDefault)
-            Append(menu, Command.FixDefault, "Make Win+Shift+S use SnipHDR...");
+        AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+        Append(menu, Command.Autostart, "Start with Windows", isChecked: Program.AutostartIsOn);
+        Append(menu, Command.FixDefault, _isDefault ? "Set default screenshot tool..." : "Set default screenshot tool... (not SnipHDR)");
         AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         Append(menu, Command.Exit, "Exit");
 
@@ -319,6 +430,9 @@ internal sealed class ResidentApp
                 _settings.Save();
                 UpdateTrayIcon(NIM_MODIFY);
                 Program.Log($"save HDR files: {(_settings.SaveHdrFiles == HdrFileFormats.None ? "off" : HdrSnipFile.Describe(_settings.SaveHdrFiles))}");
+                break;
+            case Command.Autostart:
+                Program.SetAutostart(!Program.AutostartIsOn);
                 break;
             case Command.FixDefault:
                 Process.Start(new ProcessStartInfo(ProtocolRegistration.DefaultAppsSettingsUri) { UseShellExecute = true });
@@ -415,10 +529,10 @@ internal sealed class ResidentApp
     [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG msg);
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref MSG msg);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
-    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] private static extern IntPtr SetTimer(IntPtr hwnd, IntPtr id, uint elapse, IntPtr callback);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();

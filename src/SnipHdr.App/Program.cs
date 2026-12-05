@@ -167,8 +167,21 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>Start (or stop starting) the tray app at sign-in, for this user. The installer runs this as the user.</summary>
-    private static int SetAutostart(bool on)
+    /// <summary>Whether the tray app starts at sign-in for this user (the Run key names SnipHDR).</summary>
+    internal static bool AutostartIsOn
+    {
+        get
+        {
+            using Microsoft.Win32.RegistryKey? run = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            return run?.GetValue("SnipHDR") is string;
+        }
+    }
+
+    /// <summary>
+    /// Start (or stop starting) the tray app at sign-in, for this user: the installer's "Start SnipHDR when I sign
+    /// in" (run as the user) and the tray menu's "Start with Windows".
+    /// </summary>
+    internal static int SetAutostart(bool on)
     {
         using Microsoft.Win32.RegistryKey run = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if (on)
@@ -186,7 +199,7 @@ internal static class Program
     /// </summary>
     private static int Uninstall()
     {
-        foreach (Process other in Process.GetProcessesByName("SnipHDR").Where(p => p.Id != Environment.ProcessId))
+        foreach (Process other in Process.GetProcessesByName("SnipHDR").Concat(Process.GetProcessesByName("SnipHdr.Keys")).Where(p => p.Id != Environment.ProcessId))
         {
             try { other.Kill(); other.WaitForExit(3000); }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }

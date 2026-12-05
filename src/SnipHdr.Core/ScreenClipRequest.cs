@@ -3,11 +3,11 @@ namespace SnipHdr.Core;
 /// <summary>What SnipHDR does with an ms-screenclip link Windows hands it.</summary>
 public enum ScreenClipRoute
 {
-    /// <summary>Open SnipHDR's snip overlay (Win+Shift+S and similar plain launches).</summary>
+    /// <summary>
+    /// Open SnipHDR's snip overlay: Win+Shift+S, similar plain launches, and the Print Screen key when Windows'
+    /// "Use the Print Screen key to open screen capture" is on (Windows then sends <c>source=PrintScreen</c>).
+    /// </summary>
     Snip,
-
-    /// <summary>Capture every screen silently (the Print Screen key, when Windows routes it through the link).</summary>
-    Screenshot,
 
     /// <summary>Pass the link to Snipping Tool unchanged: recording, Text Extractor, delays, apps that want the snip back.</summary>
     Forward,
@@ -59,10 +59,7 @@ public sealed record ScreenClipRequest(ScreenClipRoute Route, SnipMode? Mode, st
                 return forward;
         }
 
-        ScreenClipRoute route = source.Equals("PrintScreen", StringComparison.OrdinalIgnoreCase) && mode is null
-            ? ScreenClipRoute.Screenshot
-            : ScreenClipRoute.Snip;
-        return new ScreenClipRequest(route, mode, source);
+        return new ScreenClipRequest(ScreenClipRoute.Snip, mode, source);
     }
 
     private static Dictionary<string, string> ParseQuery(string query)

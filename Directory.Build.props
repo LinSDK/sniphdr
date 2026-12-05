@@ -1,7 +1,7 @@
 <Project>
   <!-- One version for every SnipHDR binary; the installer reads the same number (installer\SnipHDR.iss). -->
   <PropertyGroup>
-    <Version>0.0.1</Version>
+    <Version>0.0.2</Version>
     <Product>SnipHDR</Product>
     <Company>SnipHDR</Company>
     <Copyright>SnipHDR contributors</Copyright>

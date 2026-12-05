@@ -33,6 +33,7 @@ $runtime = '10.0.14'
 # Self-contained: users don't need to install .NET.
 Invoke-Step 'publish app' { dotnet publish (Join-Path $root 'src\SnipHdr.App') -c Release -r win-x64 --self-contained -p:PatchedRuntimeVersion=$runtime -p:DebugType=none -nologo -v q -o $publish }
 Invoke-Step 'publish handler' { dotnet publish (Join-Path $root 'src\SnipHdr.Handler') -c Release -p:PatchedRuntimeVersion=$runtime -p:DebugType=none -nologo -v q -o $publish }
+Invoke-Step 'publish key helper' { dotnet publish (Join-Path $root 'src\SnipHdr.Keys') -c Release -p:PatchedRuntimeVersion=$runtime -p:DebugType=none -nologo -v q -o $publish }
 $shipped = (Get-Item (Join-Path $publish 'coreclr.dll')).VersionInfo.ProductVersion
 Write-Host "runtime in the app: $shipped"
 

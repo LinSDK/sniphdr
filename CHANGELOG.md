@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.2 (2026-12-06)
+
+### Fixed
+- **Print Screen with "Use the Print Screen key to open screen capture" on.** Windows took PrtScn and Win+PrtScn before SnipHDR could, so they came out without the HDR fix. SnipHDR now takes all three Print Screen shortcuts with one keyboard hook, and renews the hook whenever that setting changes so it stays first.
+- **Print Screen follows that setting.** On, PrtScn opens SnipHDR's snip overlay, the same as Win+Shift+S. Off, it saves the whole screen, as before.
+- **Print Screen over games and apps running as administrator** (Genshin Impact, Task Manager). Windows hides keys from normal programs while one of those is in front, so PrtScn and Win+PrtScn came out washed out there. A small key helper, `SnipHdr.Keys.exe`, now catches them with UI Access, which Windows allows for signed programs in Program Files (AutoHotkey's UI Access build works the same way). It has no administrator rights. The installer signs it with a certificate made on your PC and then deletes the certificate's private key; uninstalling removes the certificate. PrtScn and Alt+PrtScn are also registered as hotkeys as a fallback.
+
+### Added
+- **Start with Windows** in the tray menu. It's on when installed with the default options.
+- **Set default screenshot tool...** in the tray menu. It's always there, and opens Settings at SnipHDR's page to choose the app for Win+Shift+S. It replaces "Make Win+Shift+S use SnipHDR...", which only appeared when SnipHDR wasn't the default.
+- **The installer recognises an existing install.** Same version: it asks whether to reinstall. Older: it says it will update it. Newer: it asks before replacing it with an older one. Settings and the Win+Shift+S choice are kept.
+
 ## v0.0.1 (2026-12-06)
 
 First release.

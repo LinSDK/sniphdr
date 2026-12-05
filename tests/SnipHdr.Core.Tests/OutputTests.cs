@@ -9,7 +9,7 @@ public class ScreenClipRequestTests
     [InlineData("ms-screenclip:?source=HotKey", ScreenClipRoute.Snip, "HotKey")]
     [InlineData("ms-screenclip:///?source=HotKey", ScreenClipRoute.Snip, "HotKey")]
     [InlineData("ms-screenclip:", ScreenClipRoute.Snip, "")]
-    [InlineData("ms-screenclip:///?source=PrintScreen", ScreenClipRoute.Screenshot, "PrintScreen")]
+    [InlineData("ms-screenclip:///?source=PrintScreen", ScreenClipRoute.Snip, "PrintScreen")] // PrtScn with "open screen capture" on
     [InlineData("ms-screenclip:?source=SnipHDR", ScreenClipRoute.Snip, "SnipHDR")]
     [InlineData("ms-screenclip://capture/video?user-agent=SnipHDR", ScreenClipRoute.Forward, "")]
     [InlineData("ms-screenclip://capture/image?rectangle&enabledModes=All&user-agent=App&redirect-uri=app%3A%2F%2Fback", ScreenClipRoute.Forward, "")]

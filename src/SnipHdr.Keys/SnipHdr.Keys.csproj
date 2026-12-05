@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyTitle>SnipHDR Print Screen keys</AssemblyTitle>
+    <ApplicationIcon>..\SnipHdr.App\SnipHDR.ico</ApplicationIcon>
+    <!-- uiAccess: lets the hook see keys while an administrator window (some games) is in front. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The same Print Screen hook the tray app uses. -->
+    <Compile Include="..\SnipHdr.App\Resident\KeyboardHook.cs" Link="KeyboardHook.cs" />
+  </ItemGroup>
+
+</Project>

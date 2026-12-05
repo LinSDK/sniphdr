@@ -14,6 +14,6 @@ How to choose it
 1. On the next page, leave "Choose SnipHDR for Win+Shift+S" ticked and click Finish. Settings opens at SnipHDR's page.
 2. Click the app shown for ms-screenclip (it says Snipping Tool) and pick SnipHDR.
 
-If you skip this, you can do it later from SnipHDR's tray icon menu ("Make Win+Shift+S use SnipHDR...").
+If you skip this, you can do it later from SnipHDR's tray icon menu ("Set default screenshot tool...").
 
 To undo it, pick Snipping Tool there again, or uninstall SnipHDR. Uninstalling gives Win+Shift+S back to Snipping Tool.

@@ -13,7 +13,7 @@ More comparisons: [games with Auto HDR](docs/genshin-before-after.png), [text ne
 ## What it does
 
 - **Same shortcuts, same overlay.** Win+Shift+S opens a snipping overlay that copies Snipping Tool's: Rectangle, Window, Full screen and Freeform, plus the colour picker. Esc cancels. Recording and Text Extractor are passed straight to Snipping Tool.
-- **Same results.** Snips go to the clipboard and to `Pictures\Screenshots`, and a notification opens the snip in Snipping Tool's editor. Print Screen and Win+Print Screen save the whole screen. Alt+Print Screen copies the active window.
+- **Same results.** Snips go to the clipboard and to `Pictures\Screenshots`, and a notification opens the snip in Snipping Tool's editor. Win+Print Screen saves the whole screen and Alt+Print Screen copies the active window. Print Screen follows Windows' **Use the Print Screen key to open screen capture** setting: on, it opens the snip overlay like Win+Shift+S; off, it saves the whole screen.
 - **Correct colours.**
   - Normal (SDR) content comes out the way it looks with HDR off: in testing, 99.97% or more of pixels were identical to an HDR-off screenshot, at every SDR brightness setting.
   - HDR content (HDR video, HDR photos in browsers, games) is mapped back to SDR from the HDR frame.
@@ -40,13 +40,16 @@ More comparisons: [games with Auto HDR](docs/genshin-before-after.png), [text ne
 Right-click the icon for:
 - **Apply SnipHDR Fix**, to turn it on or off.
 - **Save HDR File**, to tick JPEG XR, AVIF and/or PNG (HDR).
+- **Start with Windows**.
+- **Set default screenshot tool...**, which opens Settings at SnipHDR's page so you can choose SnipHDR (or Snipping Tool again) for Win+Shift+S.
 - **Exit**.
 
 ## Install
 
-1. Download `SnipHDR-0.0.1-Setup.exe` from [Releases](Releases/) and run it.
+1. Download `SnipHDR-0.0.2-Setup.exe` from [Releases](Releases/) and run it.
    - It installs to Program Files, so Windows asks for administrator approval.
    - SnipHDR sees your screen and responds to Print Screen. Installing it where only administrators can change files means other programs can't swap it out.
+   - So that Print Screen also works while a game running as administrator is in front, setup signs SnipHDR's small key helper (`SnipHdr.Keys.exe`) for UI Access with a certificate it creates on your PC, then deletes the certificate's private key so nothing else can be signed with it. AutoHotkey's UI Access build is set up the same way. The helper has no administrator rights; uninstalling removes the certificate.
 2. **Choose SnipHDR for Win+Shift+S.** On the last page, leave **Choose SnipHDR for Win+Shift+S** ticked. Settings opens at SnipHDR's page: click the app shown for `ms-screenclip` (Snipping Tool) and pick **SnipHDR**.
 3. That's it. SnipHDR starts with Windows unless you untick that option.
 
@@ -56,7 +59,7 @@ Win+Shift+S doesn't start Snipping Tool directly. Windows opens an `ms-screencli
 
 - **When you choose SnipHDR:** Win+Shift+S opens SnipHDR's overlay instead of Snipping Tool's.
 - **Still Snipping Tool's:** screen recording, Text Extractor, and everything else while HDR is off or SnipHDR is switched off.
-- **Not affected:** Snipping Tool itself isn't changed or removed. The Print Screen keys work through SnipHDR either way.
+- **Not affected:** Snipping Tool itself isn't changed or removed. The Print Screen keys work through SnipHDR either way. To change the choice later, use **Set default screenshot tool...** in SnipHDR's tray menu.
 - **To undo:** pick Snipping Tool again in Settings > Apps > Default apps > SnipHDR, or uninstall SnipHDR.
 
 **Requirements:** Windows 11 (or Windows 10 1903 or later), 64-bit, and an HDR display to make a difference. .NET is included.
@@ -68,6 +71,7 @@ Win+Shift+S doesn't start Snipping Tool directly. Windows opens an `ms-screencli
 - Tested on one 4K HDR monitor. Multiple monitors, and mixes of HDR and SDR monitors, should work but haven't been tested yet.
 - Auto HDR games come out close to HDR-off, not identical.
 - HDR files are saved only for snips entirely on HDR displays.
+- Print Screen over apps running as administrator (some games) relies on the key helper. If its signing failed during setup, the log (`%LOCALAPPDATA%\SnipHDRpp.log`) says "Print Screen over administrator windows: off", and those shortcuts go to Windows unfixed while such an app is in front; reinstalling retries.
 
 ## Building from source
 
@@ -77,6 +81,7 @@ The source is laid out like this:
 |---|---|
 | `src/SnipHdr.App` | The tray app, overlay and outputs (C#, .NET 10) |
 | `src/SnipHdr.Handler` | The tiny native-code program Windows starts for Win+Shift+S |
+| `src/SnipHdr.Keys` | The Print Screen key helper (UI Access, native code), for administrator windows |
 | `src/SnipHdr.Core` | Colour conversion and HDR repair, unit-tested |
 | `src/SnipHdr.Platform` | Screen capture, displays, encoders |
 | `native/` | libavif + libaom (built from source via vcpkg) and the AVIF shim |
