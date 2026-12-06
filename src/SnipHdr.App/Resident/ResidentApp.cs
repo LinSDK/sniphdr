@@ -359,9 +359,10 @@ internal sealed class ResidentApp
     }
 
     /// <summary>
-    /// A newer release: a notification (each time SnipHDR starts, when a newer one appears, or whenever asked) and
-    /// "Download SnipHDR x.y.z..." in the tray menu. "Check for updates" also reports being up to date, or not
-    /// reaching GitHub.
+    /// Answers in a message box, never a notification (Windows drops those when SnipHDR's notifications are turned
+    /// off). "Check for updates" always answers: a newer release, up to date, or GitHub not reachable. The automatic
+    /// check speaks only when a newer release is out: each time SnipHDR starts, and when a newer one appears while it
+    /// runs. The tray menu then also offers "Download SnipHDR x.y.z...".
     /// </summary>
     private void UpdateChecked((AvailableUpdate? Update, string? Error) result, bool manual)
     {
@@ -369,7 +370,7 @@ internal sealed class ResidentApp
         {
             Program.Log($"update check failed: {error}");
             if (manual)
-                Notifications.Message("Couldn't check for updates", "GitHub didn't answer. Select here to see SnipHDR's releases.", UpdateCheck.ReleasesPage, "update");
+                UpdateDialog($"SnipHDR couldn't reach GitHub to check for updates.\n\n{error}", null);
             else
                 _lastUpdateCheck = DateTime.UtcNow - TimeSpan.FromDays(1) + TimeSpan.FromHours(1); // offline: try again in an hour
 
@@ -381,18 +382,43 @@ internal sealed class ResidentApp
         {
             Program.Log($"update check: {UpdateCheck.Current} is the latest");
             if (manual)
-                Notifications.Message("SnipHDR is up to date", $"You have the latest version, {UpdateCheck.Current}.", tag: "update");
+                UpdateDialog($"SnipHDR is up to date.\n\nYou have the latest version, {UpdateCheck.Current}.", null);
             return;
         }
 
         Program.Log($"update check: SnipHDR {update.Version} is available ({update.Page}); this is {UpdateCheck.Current}");
-        if (manual || _announcedUpdate != update.Version)
+        if (!manual && _announcedUpdate == update.Version)
+            return;
+        _announcedUpdate = update.Version;
+        UpdateDialog($"SnipHDR {update.Version} is available. You have {UpdateCheck.Current}.\n\n"
+            + "Open the download page? Run the new installer to update; your settings are kept.", update);
+    }
+
+    private int _updateDialogOpen;
+
+    /// <summary>
+    /// A message box on its own thread, so the tray app (and its keyboard hook) keeps running while it's open. With
+    /// an update: Yes opens its download page. One at a time.
+    /// </summary>
+    private void UpdateDialog(string text, AvailableUpdate? update)
+    {
+        if (Interlocked.Exchange(ref _updateDialogOpen, 1) == 1)
+            return;
+        new Thread(() =>
         {
-            Notifications.Message($"SnipHDR {update.Version} is available",
-                $"You have {UpdateCheck.Current}. Select here to download it. Installing it updates SnipHDR and keeps your settings.",
-                update.Page, "update");
-            _announcedUpdate = update.Version;
-        }
+            try
+            {
+                const uint MB_OK = 0x0, MB_YESNO = 0x4, MB_ICONINFORMATION = 0x40, MB_SETFOREGROUND = 0x10000, MB_TOPMOST = 0x40000;
+                const int IDYES = 6;
+                int answer = MessageBox(IntPtr.Zero, text, "SnipHDR", (update is null ? MB_OK : MB_YESNO) | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+                if (answer == IDYES && update is not null)
+                    Process.Start(new ProcessStartInfo(update.Page) { UseShellExecute = true });
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _updateDialogOpen, 0);
+            }
+        }) { IsBackground = true, Name = "Update dialog" }.Start();
     }
 
     private bool KeyHelperStopped()
@@ -462,8 +488,8 @@ internal sealed class ResidentApp
     private string ShortcutState => _engaged
         ? $"SnipHDR handles Win+Shift+S, PrtScn ({(_printScreenOpensSnip ? "snip overlay" : "whole screen")}), Win+PrtScn, Alt+PrtScn"
         : "Windows handles every shortcut";
-    private string Tooltip => !_settings.Enabled ? "SnipHDR: off"
-        : !_anyHdr ? "SnipHDR: on, waiting for HDR"
+    private string Tooltip => !_anyHdr ? "SnipHDR: HDR is off, so Windows takes screenshots as usual"
+        : !_settings.Enabled ? "SnipHDR: off"
         : !_isDefault ? "SnipHDR: on, but Win+Shift+S isn't set to SnipHDR"
         : _settings.SaveHdrFiles != HdrFileFormats.None ? $"SnipHDR: on, fixing HDR screenshots and saving HDR {HdrSnipFile.Describe(_settings.SaveHdrFiles)}"
         : "SnipHDR: on, fixing HDR screenshots";
@@ -475,14 +501,19 @@ internal sealed class ResidentApp
     private void ShowMenu(int x, int y)
     {
         IntPtr menu = CreatePopupMenu();
-        Append(menu, Command.Enabled, "Apply SnipHDR Fix", isChecked: _settings.Enabled);
+        // With no display in HDR there is nothing to fix, so the switch is greyed out (and shown off); the choice
+        // made while HDR was on comes back when HDR does.
+        if (_anyHdr)
+            Append(menu, Command.Enabled, "Apply SnipHDR Fix", isChecked: _settings.Enabled);
+        else
+            Append(menu, Command.Enabled, "Apply SnipHDR Fix (turn on HDR to use)", disabled: true);
 
         // "Save HDR File" > one tick per format; a file is saved for each format ticked.
         IntPtr formats = CreatePopupMenu();
         Append(formats, Command.HdrJxr, "JPEG XR\t.jxr", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.JpegXr));
         Append(formats, Command.HdrAvif, "AVIF\t.avif", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.Avif));
         Append(formats, Command.HdrPng, "PNG (HDR)\t HDR.png", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.Png));
-        AppendMenu(menu, 0x10 /* MF_POPUP */ | (_settings.Enabled ? 0 : 0x3u /* MF_GRAYED */), (UIntPtr)(nuint)formats, "Save HDR File");
+        AppendMenu(menu, 0x10 /* MF_POPUP */ | (_engaged ? 0 : 0x3u /* MF_GRAYED */), (UIntPtr)(nuint)formats, "Save HDR File");
 
         AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         Append(menu, Command.Autostart, "Start with Windows", isChecked: Program.AutostartIsOn);
@@ -503,7 +534,7 @@ internal sealed class ResidentApp
 
         switch (command)
         {
-            case Command.Enabled:
+            case Command.Enabled when _anyHdr:
                 _settings.Enabled = !_settings.Enabled;
                 _settings.Save();
                 _stateKnown = false; // re-apply everything and log it
@@ -633,6 +664,7 @@ internal sealed class ResidentApp
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref MSG msg);
     [DllImport("user32.dll")] private static extern IntPtr SetTimer(IntPtr hwnd, IntPtr id, uint elapse, IntPtr callback);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);

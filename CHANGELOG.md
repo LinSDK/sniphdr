@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.0.4 (2026-12-06)
+
+### Fixed
+- **Check for updates showed nothing.** Its answer was a Windows notification, which Windows drops without a trace when notifications are turned off for SnipHDR. Update messages are now message boxes: **Check for updates** always answers (newer release, up to date, or GitHub not reachable), and at startup a message box says when a newer release is out, with a button to open its download page.
+- **Apply SnipHDR Fix can't be switched on while HDR is off.** With no display in HDR there's nothing to fix, so the item is greyed out until HDR is turned on. Your choice comes back when HDR does.
+
 ## v0.0.3 (2026-12-06)
 
 ### Fixed

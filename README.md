@@ -52,13 +52,13 @@ The scene moved slightly between shots. Click an image for a larger view.
 | Green | On, and saving HDR files too |
 
 Right-click the icon for:
-- **Apply SnipHDR Fix**, to turn it on or off.
+- **Apply SnipHDR Fix**, to turn it on or off. Greyed out while no display has HDR on, since there's nothing to fix.
 - **Save HDR File**, to tick JPEG XR, AVIF and/or PNG (HDR).
 - **Start with Windows**.
 - **Set default screenshot tool...**, which opens Settings at SnipHDR's page so you can choose SnipHDR (or Snipping Tool again) for Win+Shift+S.
 - **Download SnipHDR x.y.z...**, when a newer release is out. It opens the release page; run the new installer to update.
-- **Check for updates**, which checks now and says which version you have.
-- **Check for updates at startup** (on by default): checks each time SnipHDR starts, and daily while it runs, and shows a notification when a newer release is out. A check is one request to GitHub's public release list; SnipHDR sends nothing else and never downloads anything by itself.
+- **Check for updates**, which checks now and answers in a message box.
+- **Check for updates at startup** (on by default): checks each time SnipHDR starts, and daily while it runs, and shows a message box when a newer release is out. A check is one request to GitHub's public release list; SnipHDR sends nothing else and never downloads anything by itself.
 - **Exit**.
 
 Turning **Apply SnipHDR Fix** off hands every shortcut back to Windows: Win+Shift+S and Print Screen open Snipping Tool, with its own HDR correction.
