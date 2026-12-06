@@ -8,7 +8,21 @@ With HDR turned on in Windows 11, screenshots from Win+Shift+S come out washed o
 
 ![Snipping Tool vs SnipHDR with HDR on](docs/edge-hdr-video-before-after.png)
 
-More comparisons: [games with Auto HDR](docs/genshin-before-after.png), [text next to HDR photos](docs/cleartype-text-before-after.png).
+## Showcase
+
+The same scene in Genshin Impact, screenshotted four ways on a 4K HDR monitor:
+
+| HDR off (what it should look like) | HDR on, no correction |
+|---|---|
+| ![HDR off](docs/samples/hdr-off.jpg) | ![HDR on, no correction: blown out](docs/samples/no-correction.jpg) |
+| **HDR on, Snipping Tool's HDR correction** | **HDR on, SnipHDR** |
+| ![Snipping Tool's correction: hazy and pink](docs/samples/snipping-tool.jpg) | ![SnipHDR: matches HDR off](docs/samples/sniphdr.jpg) |
+
+- **No correction:** the HDR frame squeezed into an ordinary image. The sky, the character and the water blow out to white.
+- **Snipping Tool's correction:** tone-maps the frame. Nothing blows out, but the whole image turns hazy, pink and low-contrast.
+- **SnipHDR:** rebuilds the picture from the HDR frame. The sun, sky, water and character come out as they do with HDR off.
+
+The scene moved slightly between shots. Click an image for a larger view.
 
 ## What it does
 
@@ -42,11 +56,16 @@ Right-click the icon for:
 - **Save HDR File**, to tick JPEG XR, AVIF and/or PNG (HDR).
 - **Start with Windows**.
 - **Set default screenshot tool...**, which opens Settings at SnipHDR's page so you can choose SnipHDR (or Snipping Tool again) for Win+Shift+S.
+- **Download SnipHDR x.y.z...**, when a newer release is out. It opens the release page; run the new installer to update.
+- **Check for updates**, which checks now and says which version you have.
+- **Check for updates at startup** (on by default): checks each time SnipHDR starts, and daily while it runs, and shows a notification when a newer release is out. A check is one request to GitHub's public release list; SnipHDR sends nothing else and never downloads anything by itself.
 - **Exit**.
+
+Turning **Apply SnipHDR Fix** off hands every shortcut back to Windows: Win+Shift+S and Print Screen open Snipping Tool, with its own HDR correction.
 
 ## Install
 
-1. Download `SnipHDR-0.0.2-Setup.exe` from [Releases](Releases/) and run it.
+1. Download `SnipHDR-<version>-Setup.exe` from the [latest release](https://github.com/LinSDK/sniphdr/releases/latest) and run it. To update later, run the newer installer the same way; it keeps your settings.
    - It installs to Program Files, so Windows asks for administrator approval.
    - SnipHDR sees your screen and responds to Print Screen. Installing it where only administrators can change files means other programs can't swap it out.
    - So that Print Screen also works while a game running as administrator is in front, setup signs SnipHDR's small key helper (`SnipHdr.Keys.exe`) for UI Access with a certificate it creates on your PC, then deletes the certificate's private key so nothing else can be signed with it. AutoHotkey's UI Access build is set up the same way. The helper has no administrator rights; uninstalling removes the certificate.

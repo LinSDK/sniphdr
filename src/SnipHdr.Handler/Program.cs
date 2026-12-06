@@ -37,8 +37,12 @@ if (!link.StartsWith("ms-screenclip:", StringComparison.OrdinalIgnoreCase))
 }
 
 // 1. The app is running: give it the link and the right to bring its overlay to the front.
+// It replies "ok" when it takes the link, or "forward" when it doesn't (switched off, HDR off, recording and the
+// other Snipping Tool tools): then this handler opens Snipping Tool, since Windows gave it, not the background app,
+// the right to bring a window to the front.
 string pipeName = $"SnipHDR.Resident.{Process.GetCurrentProcess().SessionId}";
-if (SendToApp(200))
+string? reply = SendToApp(200);
+if (reply == "ok")
 {
     Log($"  passed to SnipHDR after {Elapsed():0} ms");
     return 0;
@@ -46,7 +50,11 @@ if (SendToApp(200))
 
 // 2. Not running: start it with the link.
 string? appPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\SnipHDR", "AppPath", null) as string;
-if (appPath is not null && File.Exists(appPath))
+if (reply == "forward")
+{
+    Log($"  SnipHDR passed it back after {Elapsed():0} ms");
+}
+else if (appPath is not null && File.Exists(appPath))
 {
     try
     {
@@ -69,7 +77,7 @@ else
     Log("  SnipHDR's app path is unknown or missing");
 }
 
-// 3. Fall back to Snipping Tool. Naming its package skips the default handler, so this can't loop back here.
+// 3. Snipping Tool: SnipHDR passed the link back, or isn't there. Naming its package skips the default handler, so this can't loop back here.
 try
 {
     bool launched = await Launcher.LaunchUriAsync(new Uri(link), new LauncherOptions { TargetApplicationPackageFamilyName = SnippingToolFamily });
@@ -82,7 +90,7 @@ catch (Exception e)
     return 3;
 }
 
-bool SendToApp(int timeoutMs)
+string? SendToApp(int timeoutMs)
 {
     try
     {
@@ -93,11 +101,11 @@ bool SendToApp(int timeoutMs)
         using var writer = new StreamWriter(client, leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(client, leaveOpen: true);
         writer.WriteLine(link);
-        return reader.ReadLine() == "ok";
+        return reader.ReadLine();
     }
     catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
     {
-        return false;
+        return null;
     }
 }
 

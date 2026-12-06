@@ -80,7 +80,7 @@ The validation above used only SDR content. Genshin Impact running under Auto HD
 | Rebuilt, exact conversion (clip) | 9.9 | about +15 |
 | **Rebuilt with Auto HDR undone (shipped)** | **7.9** | **0, 0, −1** |
 
-  The remaining ΔE is mostly the game itself: the character's idle pose and particles differ between the two sessions. See `docs/genshin-before-after.png` (stock, SnipHDR, HDR-off reference).
+  The remaining ΔE is mostly the game itself: the character's idle pose and particles differ between the two sessions.
 - **Measured on the live screen.**
   - Outside the game, the output is 100.0000% identical to Windows' rendering.
   - The repair takes 35–50 ms for a 4K monitor (parallel, Release).
@@ -163,7 +163,7 @@ FP16 surface overshoots SDR white in single channels (measured 1.09, 0.58, 0.26 
 highlights. "Bright" now means luminance above 1.05 x SDR white. Edge tiles of an HDR region also keep page white
 (within 0.5% of SDR white, Edge draws it as 1.000, 0.999, 0.999) white, removing a grey strip beside the photo.
 Re-run on the captured page: 0 pixels outside the photo differ from the exact conversion (was 96,540 in the text);
-the photo is rebuilt with the HDR conversion as before. Image: `docs/cleartype-text-before-after.png`.
+the photo is rebuilt with the HDR conversion as before.
 
 ## Any SDR brightness, any calibration (Auto HDR model)
 

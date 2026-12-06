@@ -29,6 +29,12 @@ internal sealed class AppSettings
     /// </summary>
     public HdrFileFormats SaveHdrFiles { get; set; }
 
+    /// <summary>
+    /// Check GitHub for a newer release each time SnipHDR starts (and daily while it runs), with a notification when
+    /// one is out. Tray menu: "Check for updates at startup".
+    /// </summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>Settings from before "Save HDR file" had formats: "also save HDR AVIF" on becomes JPEG XR.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SaveHdrAvif

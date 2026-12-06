@@ -11,7 +11,7 @@ namespace SnipHdr.App;
 /// <summary>
 /// SnipHDR.exe: the tray app by default (--resident, optionally --uri &lt;ms-screenclip link&gt;), or one job from the
 /// command line: --snip [--mode Rectangle|Window|FullScreen|Freeform] [--wgc], --screenshot [--flash],
-/// --preview &lt;folder&gt;, --verify-overlay. Setup: --install &lt;handler exe&gt; [--quiet: don't open Settings], --autostart on|off, --uninstall. Build: --write-icon &lt;path.ico&gt;.
+/// --preview &lt;folder&gt;, --verify-overlay. Setup: --install &lt;handler exe&gt; [--quiet: don't open Settings], --autostart on|off, --uninstall. Diagnostics: --check-update. Build: --write-icon &lt;path.ico&gt;.
 /// </summary>
 internal static class Program
 {
@@ -47,6 +47,12 @@ internal static class Program
             }
             if (args.Contains("--uninstall"))
                 return Uninstall();
+            if (args.Contains("--check-update"))
+            {
+                AvailableUpdate? update = UpdateCheck.NewerReleaseAsync().GetAwaiter().GetResult();
+                Log(update is null ? $"update check: {UpdateCheck.Current} is the latest" : $"update check: SnipHDR {update.Version} is available ({update.Page}); this is {UpdateCheck.Current}");
+                return update is null ? 0 : 10;
+            }
 
             // Opens Snipping Tool's own overlay (for side-by-side comparisons), whatever the default handler is.
             if (OptionValue(args, "--forward") is { } link)

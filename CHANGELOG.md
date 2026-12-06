@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.0.3 (2026-12-06)
+
+### Fixed
+- **Snipping Tool opens again while SnipHDR is switched off** (Apply SnipHDR Fix unticked, or HDR off). SnipHDR passed Win+Shift+S on to Snipping Tool, but from the background, where Windows wouldn't let Snipping Tool's overlay come up. Now SnipHDR hands the shortcut back to the small program Windows starts for it, which opens Snipping Tool directly, as Windows would. The same applies to recording and other Snipping Tool tools.
+
+### Added
+- **Update check.** Each time SnipHDR starts (and daily while it runs) it asks GitHub whether a newer release is out. If one is, a notification says so, and the tray menu shows **Download SnipHDR x.y.z...**, which opens its release page; running the new installer updates SnipHDR and keeps your settings. Nothing is downloaded or installed automatically.
+- **Check for updates** in the tray menu checks on demand and also says when you're up to date. **Check for updates at startup** (on by default) turns the automatic check off.
+
 ## v0.0.2 (2026-12-06)
 
 ### Fixed

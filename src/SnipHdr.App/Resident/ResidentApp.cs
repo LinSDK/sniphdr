@@ -17,7 +17,7 @@ namespace SnipHdr.App.Resident;
 internal sealed class ResidentApp
 {
     private const string WindowClass = "SnipHDR.Resident";
-    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_PRINTSCREEN = WM_APP + 3, WM_KEYS_QUERY = WM_APP + 4;
+    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_PRINTSCREEN = WM_APP + 3, WM_KEYS_QUERY = WM_APP + 4, WM_UPDATE_CHECKED = WM_APP + 5;
     private const uint WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E, WM_CONTEXTMENU = 0x7B;
     private const uint WM_TIMER = 0x113, WM_DPICHANGED = 0x2E0, WM_CLOSE = 0x10, WM_HOTKEY = 0x312;
     private const int HotkeyPrintScreen = 1, HotkeyAltPrintScreen = 2;
@@ -27,7 +27,7 @@ internal sealed class ResidentApp
 
     private enum Command
     {
-        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng, Autostart,
+        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng, Autostart, DownloadUpdate, CheckUpdatesNow, CheckUpdatesAtStartup,
     }
 
     private readonly AppSettings _settings = AppSettings.Load();
@@ -41,6 +41,12 @@ internal sealed class ResidentApp
     private bool _hotkeyPlain, _hotkeyAlt, _hotkeyFailureLogged;
     private Process? _keyHelper;
     private int _keyHelperStarts;
+    private readonly DateTime _startedAt = DateTime.UtcNow;
+    private AvailableUpdate? _update;
+    private DateTime? _lastUpdateCheck;
+    private Version? _announcedUpdate;
+    private (AvailableUpdate? Update, string? Error) _updateResult;
+    private int _checkingUpdates;
     private int _busy;
 
     public ResidentApp() => _procedure = WindowProcedure;
@@ -50,10 +56,18 @@ internal sealed class ResidentApp
         using var single = new Mutex(true, @"Local\SnipHDR.Resident", out bool first);
         if (!first)
         {
-            // Already running: pass the link on (or nothing to do).
-            bool passed = firstLink is null || LinkPipe.Send(firstLink, 2000);
-            Program.Log(firstLink is null ? "already running" : $"already running; passed {firstLink}: {passed}");
-            return passed ? 0 : 1;
+            // Already running: pass the link on (or nothing to do). If it declines, this process has the
+            // foreground rights the handler passed on, so it opens Snipping Tool.
+            if (firstLink is null)
+            {
+                Program.Log("already running");
+                return 0;
+            }
+
+            string? reply = LinkPipe.Send(firstLink, 2000);
+            bool done = reply == LinkPipe.Taken || (reply == LinkPipe.Forward && SnipJobs.ForwardToSnippingTool(firstLink));
+            Program.Log($"already running; passed {firstLink}: {reply ?? "no answer"}{(reply == LinkPipe.Forward ? $", forwarded to Snipping Tool: {done}" : "")}");
+            return done ? 0 : 1;
         }
 
         IntPtr instance = GetModuleHandle(null);
@@ -69,8 +83,18 @@ internal sealed class ResidentApp
         AddTrayIcon();
         LinkPipe.Serve(link =>
         {
+            // Links SnipHDR won't handle go back to the handler, which opens Snipping Tool itself: Windows gave it,
+            // not this background app, the right to bring Snipping Tool's overlay to the front.
+            ScreenClipRequest request = ScreenClipRequest.Parse(link);
+            if (request.Route != ScreenClipRoute.Snip || !_engaged)
+            {
+                Program.Log($"link {link} -> {request.Route}; {(_engaged ? "for Snipping Tool" : "SnipHDR is off or HDR is off")}: handler opens Snipping Tool");
+                return false;
+            }
+
             _links.Enqueue(link);
             PostMessage(_window, WM_LINK, IntPtr.Zero, IntPtr.Zero);
+            return true;
         });
         SetTimer(_window, StateTimer, 5000, IntPtr.Zero);
         Program.Log($"resident: {(_settings.Enabled ? "on" : "off")}, HDR {(_anyHdr ? "on" : "off")}, {ShortcutState}, default handler {_isDefault}");
@@ -98,6 +122,11 @@ internal sealed class ResidentApp
     {
         switch (message)
         {
+            case WM_UPDATE_CHECKED:
+                Interlocked.Exchange(ref _checkingUpdates, 0);
+                UpdateChecked(_updateResult, manual: wParam != IntPtr.Zero);
+                return IntPtr.Zero;
+
             case WM_KEYS_QUERY:
                 // SnipHdr.Keys offers a Print Screen press it saw (it also sees them over administrator windows).
                 if (!_engaged)
@@ -223,6 +252,11 @@ internal sealed class ResidentApp
     /// <summary>Follows the On switch, HDR and the default-handler choice. SnipHDR steps aside (hands everything to Windows) when off or when no display has HDR on.</summary>
     private void RefreshState()
     {
+        // At startup (a few seconds in, not to slow down sign-in), then daily while SnipHDR keeps running.
+        if (_settings.CheckForUpdates && DateTime.UtcNow - _startedAt > TimeSpan.FromSeconds(10)
+            && (_lastUpdateCheck is not { } last || DateTime.UtcNow - last > TimeSpan.FromDays(1)))
+            CheckForUpdates(manual: false);
+
         if (_keyHelper is not null && KeyHelperStopped())
         {
             Program.Log("SnipHdr.Keys stopped; starting it again");
@@ -307,6 +341,57 @@ internal sealed class ResidentApp
         {
             _keyHelperStarts = 3; // won't start (not signed, or not in Program Files): don't keep trying
             Program.Log($"Print Screen over administrator windows: off, SnipHdr.Keys didn't start ({e.Message})");
+        }
+    }
+
+    /// <summary>Asks GitHub for a newer release in the background; the answer arrives as WM_UPDATE_CHECKED.</summary>
+    private void CheckForUpdates(bool manual)
+    {
+        if (Interlocked.Exchange(ref _checkingUpdates, 1) == 1)
+            return;
+        _lastUpdateCheck = DateTime.UtcNow;
+        Task.Run(async () =>
+        {
+            try { _updateResult = (await UpdateCheck.NewerReleaseAsync(), null); }
+            catch (Exception e) { _updateResult = (null, e.Message); }
+            PostMessage(_window, WM_UPDATE_CHECKED, manual ? 1 : 0, IntPtr.Zero);
+        });
+    }
+
+    /// <summary>
+    /// A newer release: a notification (each time SnipHDR starts, when a newer one appears, or whenever asked) and
+    /// "Download SnipHDR x.y.z..." in the tray menu. "Check for updates" also reports being up to date, or not
+    /// reaching GitHub.
+    /// </summary>
+    private void UpdateChecked((AvailableUpdate? Update, string? Error) result, bool manual)
+    {
+        if (result.Error is { } error)
+        {
+            Program.Log($"update check failed: {error}");
+            if (manual)
+                Notifications.Message("Couldn't check for updates", "GitHub didn't answer. Select here to see SnipHDR's releases.", UpdateCheck.ReleasesPage, "update");
+            else
+                _lastUpdateCheck = DateTime.UtcNow - TimeSpan.FromDays(1) + TimeSpan.FromHours(1); // offline: try again in an hour
+
+            return;
+        }
+
+        _update = result.Update;
+        if (result.Update is not { } update)
+        {
+            Program.Log($"update check: {UpdateCheck.Current} is the latest");
+            if (manual)
+                Notifications.Message("SnipHDR is up to date", $"You have the latest version, {UpdateCheck.Current}.", tag: "update");
+            return;
+        }
+
+        Program.Log($"update check: SnipHDR {update.Version} is available ({update.Page}); this is {UpdateCheck.Current}");
+        if (manual || _announcedUpdate != update.Version)
+        {
+            Notifications.Message($"SnipHDR {update.Version} is available",
+                $"You have {UpdateCheck.Current}. Select here to download it. Installing it updates SnipHDR and keeps your settings.",
+                update.Page, "update");
+            _announcedUpdate = update.Version;
         }
     }
 
@@ -403,6 +488,12 @@ internal sealed class ResidentApp
         Append(menu, Command.Autostart, "Start with Windows", isChecked: Program.AutostartIsOn);
         Append(menu, Command.FixDefault, _isDefault ? "Set default screenshot tool..." : "Set default screenshot tool... (not SnipHDR)");
         AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+
+        if (_update is { } update)
+            Append(menu, Command.DownloadUpdate, $"Download SnipHDR {update.Version}...");
+        Append(menu, Command.CheckUpdatesNow, "Check for updates");
+        Append(menu, Command.CheckUpdatesAtStartup, "Check for updates at startup", isChecked: _settings.CheckForUpdates);
+        AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         Append(menu, Command.Exit, "Exit");
 
         SetForegroundWindow(_window);
@@ -436,6 +527,17 @@ internal sealed class ResidentApp
                 break;
             case Command.FixDefault:
                 Process.Start(new ProcessStartInfo(ProtocolRegistration.DefaultAppsSettingsUri) { UseShellExecute = true });
+                break;
+            case Command.DownloadUpdate when _update is { } available:
+                Process.Start(new ProcessStartInfo(available.Page) { UseShellExecute = true });
+                break;
+            case Command.CheckUpdatesNow:
+                CheckForUpdates(manual: true);
+                break;
+            case Command.CheckUpdatesAtStartup:
+                _settings.CheckForUpdates = !_settings.CheckForUpdates;
+                _settings.Save();
+                Program.Log($"update check at startup {(_settings.CheckForUpdates ? "on" : "off")}");
                 break;
             case Command.Exit:
                 DestroyWindow(_window);
