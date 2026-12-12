@@ -1,10 +1,12 @@
 # Builds a SnipHDR release: native AVIF libraries (if not built yet), tests, the self-contained app and the
-# native-code Win+Shift+S handler, then the installer, written to Releases\SnipHDR-<version>-Setup.exe.
+# native-code Win+Shift+S handler, then the installer, written to <OutputDir>\SnipHDR-<version>-Setup.exe.
+# OutputDir defaults to a Releases folder next to the repository (outside it: installers aren't kept in git).
 # Needs: .NET 10 SDK, Visual Studio 2022 Build Tools (C++ and vcpkg), Inno Setup 6.
-param([switch]$SkipTests)
+param([switch]$SkipTests, [string]$OutputDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot   # the repository
-$releases = Join-Path $root 'Releases'
+$releases = if ($OutputDir) { $OutputDir } else { Join-Path (Split-Path $root) 'Releases' }
+New-Item -ItemType Directory -Force $releases | Out-Null
 $publish = Join-Path $PSScriptRoot 'publish'
 $version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
 

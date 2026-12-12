@@ -45,6 +45,9 @@ internal static class LinkPipe
 
     public const string Taken = "ok", Forward = "forward";
 
+    /// <summary>Not a link: "show your menu", sent when SnipHDR is opened again while it's running.</summary>
+    public const string ShowMenu = "sniphdr:menu";
+
     /// <summary>Hands a link to the app that is already running: its reply (<see cref="Taken"/> or <see cref="Forward"/>), or null if none answers.</summary>
     public static string? Send(string link, int timeoutMs = 300)
     {

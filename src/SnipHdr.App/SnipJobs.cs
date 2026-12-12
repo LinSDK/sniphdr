@@ -13,9 +13,12 @@ internal static class SnipJobs
 {
     public const string SnippingToolFamily = "Microsoft.ScreenSketch_8wekyb3d8bbwe";
 
+    private static int _textExtractorWarned;
+
     /// <summary>Shows the snip overlay; the result goes to the clipboard, Pictures\Screenshots and a notification.</summary>
     /// <returns>0 snipped or picked, 2 cancelled, 3+ failures (for the command line).</returns>
-    public static int Snip(AppSettings settings, SnipMode? mode = null, bool graphicsCapture = false)
+    /// <param name="contextMenu">Right-click in the overlay: shows the tray menu there (see <see cref="OverlayOptions.ContextMenu"/>).</param>
+    public static int Snip(AppSettings settings, SnipMode? mode = null, bool graphicsCapture = false, Func<IntPtr, int, int, bool>? contextMenu = null)
     {
         long started = Stopwatch.GetTimestamp();
         IReadOnlyList<MonitorCapture> captures = ScreenSnapshot.CaptureAll(graphicsCapture, Program.Log);
@@ -24,7 +27,12 @@ internal static class SnipJobs
 
         SnipOutcome outcome;
         double built = 0, shown = 0;
-        var options = new OverlayOptions { PickerFormat = settings.PickerFormat, Shown = () => shown = Stopwatch.GetElapsedTime(started).TotalMilliseconds };
+        var options = new OverlayOptions
+        {
+            PickerFormat = settings.PickerFormat,
+            Shown = () => shown = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            ContextMenu = contextMenu,
+        };
         using (var session = new SnipSession(captures, windows, mode ?? settings.LastMode, options))
         {
             built = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -50,11 +58,24 @@ internal static class SnipJobs
                 return copied ? 0 : 5;
 
             case SnipOutcomeKind.HandOff:
-                // Recording opens Snipping Tool's recorder directly. The other tools have no direct link,
-                // so Snipping Tool's own overlay opens and the tool is picked there.
-                string link = outcome.Tool == HandOffTool.Record ? "ms-screenclip://capture/video?user-agent=SnipHDR" : "ms-screenclip:?source=SnipHDR";
+                // Recording opens Snipping Tool's overlay straight in recording mode. Text Extractor has no link of its
+                // own, so Snipping Tool's overlay opens and SnipHDR presses its Text Extractor button (see
+                // SnippingToolButtons). Drawing: Snipping Tool's overlay opens.
+                string link = outcome.Tool == HandOffTool.Record ? ScreenClipRequest.ScreenRecorderLink : "ms-screenclip:?source=SnipHDR";
                 bool launched = ForwardToSnippingTool(link);
                 Program.Log($"handed {outcome.Tool} to Snipping Tool ({link}): {launched}");
+                if (launched && outcome.Tool == HandOffTool.TextExtractor)
+                {
+                    string result = SnippingToolButtons.OpenTextExtractor();
+                    Program.Log($"Snipping Tool's Text Extractor: {result}");
+                    if (!result.StartsWith("on", StringComparison.Ordinal) && Interlocked.Exchange(ref _textExtractorWarned, 1) == 0)
+                    {
+                        // Once per run: most likely a Snipping Tool update changed its overlay.
+                        Dialogs.Show("SnipHDR couldn't switch Snipping Tool to Text Extractor. Snipping Tool may have changed in an update.\n\n"
+                            + "For now, click the Text extractor button in Snipping Tool's toolbar. A newer SnipHDR may fix this: "
+                            + "right-click the SnipHDR icon and choose Check for updates.", warning: true);
+                    }
+                }
                 return launched ? 0 : 3;
         }
 
@@ -72,10 +93,12 @@ internal static class SnipJobs
     }
 
     /// <summary>
-    /// Every screen, silently: clipboard plus "Screenshot (N).png" in Pictures\Screenshots, like Win+PrtScn.
-    /// <paramref name="flash"/> dims the screen briefly afterwards, as Windows does for Win+PrtScn.
+    /// Every screen to the clipboard, and a file as <paramref name="save"/> says: "Screenshot (N).png" like Win+PrtScn,
+    /// a dated file with the "Snip copied" notification like Win+Shift+S, or none (PrtScn's default, as in Windows).
+    /// <paramref name="flash"/> dims the screen briefly afterwards, as Windows does for Win+PrtScn. HDR files are saved
+    /// only along with a file.
     /// </summary>
-    public static int Screenshot(bool flash, string trigger, HdrFileFormats hdrFiles = HdrFileFormats.None)
+    public static int Screenshot(bool flash, string trigger, HdrFileFormats hdrFiles = HdrFileFormats.None, ScreenshotSave save = ScreenshotSave.Numbered)
     {
         long started = Stopwatch.GetTimestamp();
         IReadOnlyList<MonitorCapture> captures = ScreenSnapshot.CaptureAll(false, Program.Log);
@@ -88,9 +111,16 @@ internal static class SnipJobs
         FillUncovered(pixels);
         byte[] png = PngEncoder.EncodeBgra(desktop.Width, desktop.Height, pixels);
         bool onClipboard = ClipboardWriter.SetImage(desktop.Width, desktop.Height, pixels, png);
-        string path = ScreenshotFolder.SaveNumbered(png);
-        Program.Log($"{trigger}: {desktop}: clipboard {onClipboard}, saved {path} after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms{Repaired(captures)}");
-        if (hdrFiles != HdrFileFormats.None)
+        string? path = save switch
+        {
+            ScreenshotSave.Numbered => ScreenshotFolder.SaveNumbered(png),
+            ScreenshotSave.LikeSnip => ScreenshotFolder.SaveSnip(png, DateTime.Now),
+            _ => null,
+        };
+        if (save == ScreenshotSave.LikeSnip)
+            Notifications.SnipCopied(path!, saved: true);
+        Program.Log($"{trigger}: {desktop}: clipboard {onClipboard}, {(path is null ? "no file" : $"saved {path}")} after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms{Repaired(captures)}");
+        if (path is not null && hdrFiles != HdrFileFormats.None)
             HdrSnipFile.Save(captures, desktop, path, hdrFiles);
         return onClipboard ? 0 : 5;
     }
@@ -175,4 +205,15 @@ internal static class SnipJobs
         Program.Log($"{summary} in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms"
             + (GraphicsCapture.BorderlessAccess is { } border ? $" (borderless capture: {border})" : ""));
     }
+}
+
+/// <summary>Whether a full-screen shortcut also saves a file, and how it's named.</summary>
+internal enum ScreenshotSave
+{
+    /// <summary>Clipboard only (PrtScn, as in Windows).</summary>
+    None,
+    /// <summary>"Screenshot (N).png", continuing Windows' count (Win+PrtScn).</summary>
+    Numbered,
+    /// <summary>"Screenshot yyyy-MM-dd HHmmss.png" and the "Snip copied" notification, like Win+Shift+S.</summary>
+    LikeSnip,
 }

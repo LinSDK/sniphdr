@@ -1,0 +1,53 @@
+name: Problem report
+description: Something in SnipHDR doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please attach a diagnostics zip: right-click the SnipHDR icon (or right-click in the Win+Shift+S overlay if the icon is hidden) and choose **Collect diagnostics...**. Look inside it before attaching: the logs include your Windows user name in file paths and the titles of windows you snipped.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+      placeholder: I pressed Win+Shift+S over a game in fullscreen, selected an area, and the snip came out washed out.
+    validations:
+      required: true
+  - type: dropdown
+    id: shortcut
+    attributes:
+      label: Which shortcut or feature?
+      multiple: true
+      options:
+        - Win+Shift+S
+        - Print Screen
+        - Win+Print Screen
+        - Alt+Print Screen
+        - Text Extractor
+        - Record
+        - Colour picker
+        - Tray menu or settings
+        - Installer or update
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: in-front
+    attributes:
+      label: What was in front?
+      description: The app or game, and whether it was fullscreen, borderless or windowed.
+      placeholder: Genshin Impact, borderless fullscreen
+  - type: input
+    id: when
+    attributes:
+      label: Roughly when did it happen?
+      description: Date and time, so it can be found in the log.
+      placeholder: 2026-12-13 around 14:30
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics zip and screenshots
+      description: Drag the diagnostics zip here. For colour problems, also attach the screenshot (and the .jxr file if Save HDR File was on).
+    validations:
+      required: true

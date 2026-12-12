@@ -45,6 +45,13 @@ internal sealed class OverlayOptions
 
     /// <summary>The colour picker's format when it opens (Snipping Tool remembers the last one).</summary>
     public ColorFormat PickerFormat { get; init; } = ColorFormat.Hex;
+
+    /// <summary>
+    /// Right-click (or the Menu key) in the overlay: shows SnipHDR's menu, owned by the given overlay window, at the
+    /// given screen point; returns true when the overlay should close (Exit). Lets the settings be reached with the
+    /// tray icon hidden.
+    /// </summary>
+    public Func<IntPtr, int, int, bool>? ContextMenu { get; init; }
 }
 
 /// <summary>
@@ -172,6 +179,17 @@ internal sealed class SnipSession : IDisposable
 
             case Native.WM_LBUTTONUP:
                 OnMouseUp();
+                return 0;
+
+            case WM_RBUTTONUP when !_dragging && !_options.PlainFrame && _options.ContextMenu is not null:
+                Native.GetCursorPos(out Native.POINT clicked);
+                OpenContextMenu(window, clicked.X, clicked.Y);
+                return 0;
+
+            case Native.WM_KEYDOWN when ((int)wParam == VK_APPS || ((int)wParam == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000) != 0))
+                && !_dragging && !_options.PlainFrame && _options.ContextMenu is not null:
+                Native.GetCursorPos(out Native.POINT at2);
+                OpenContextMenu(window, at2.X, at2.Y);
                 return 0;
 
             case Native.WM_KEYDOWN when (int)wParam == Native.VK_ESCAPE:
@@ -374,6 +392,28 @@ internal sealed class SnipSession : IDisposable
                 break;
         }
 
+        UpdateHover();
+        RenderAll();
+    }
+
+    private const uint WM_RBUTTONUP = 0x205;
+    private const int VK_APPS = 0x5D, VK_F10 = 0x79, VK_SHIFT = 0x10;
+    [DllImport("user32.dll")] private static extern short GetKeyState(int key);
+
+    /// <summary>SnipHDR's menu over the overlay; any open flyout closes first, as a click outside it would.</summary>
+    private void OpenContextMenu(OverlayWindow window, int x, int y)
+    {
+        _toolbar.FlyoutOpen = false;
+        _picker.MenuOpen = false;
+        _hoverPart = ToolbarPart.None;
+        RenderAll();
+        if (_options.ContextMenu!(window.Handle, x, y))
+        {
+            Finish(new SnipOutcome(SnipOutcomeKind.Cancelled, _mode));
+            return;
+        }
+
+        Native.GetCursorPos(out _cursor);
         UpdateHover();
         RenderAll();
     }

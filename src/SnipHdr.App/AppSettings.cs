@@ -30,6 +30,18 @@ internal sealed class AppSettings
     public HdrFileFormats SaveHdrFiles { get; set; }
 
     /// <summary>
+    /// PrtScn (when it takes the whole screen) also saves a file in Pictures\Screenshots, named and announced like a
+    /// Win+Shift+S snip. Off by default: PrtScn copies to the clipboard only, as in Windows.
+    /// </summary>
+    public bool PrintScreenSavesFile { get; set; }
+
+    /// <summary>
+    /// No icon in the notification area. The menu is then reached by right-clicking in the Win+Shift+S overlay, or
+    /// by opening SnipHDR again from the Start menu.
+    /// </summary>
+    public bool HideTrayIcon { get; set; }
+
+    /// <summary>
     /// Check GitHub for a newer release each time SnipHDR starts (and daily while it runs), with a notification when
     /// one is out. Tray menu: "Check for updates at startup".
     /// </summary>

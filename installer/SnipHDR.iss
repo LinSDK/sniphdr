@@ -11,7 +11,7 @@
   #define PublishDir "publish"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\Releases"
+  #define OutputDir "..\..\Releases"
 #endif
 
 [Setup]

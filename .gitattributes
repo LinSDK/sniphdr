@@ -1,0 +1,9 @@
+# Text files are stored with LF in the repository and checked out with Windows (CRLF) line endings.
+* text=auto eol=crlf
+
+# Binary files: never converted.
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary
+*.dll binary

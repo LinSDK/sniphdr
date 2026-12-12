@@ -26,8 +26,8 @@ The scene moved slightly between shots. Click an image for a larger view.
 
 ## What it does
 
-- **Same shortcuts, same overlay.** Win+Shift+S opens a snipping overlay that copies Snipping Tool's: Rectangle, Window, Full screen and Freeform, plus the colour picker. Esc cancels. Recording and Text Extractor are passed straight to Snipping Tool.
-- **Same results.** Snips go to the clipboard and to `Pictures\Screenshots`, and a notification opens the snip in Snipping Tool's editor. Win+Print Screen saves the whole screen and Alt+Print Screen copies the active window. Print Screen follows Windows' **Use the Print Screen key to open screen capture** setting: on, it opens the snip overlay like Win+Shift+S; off, it saves the whole screen.
+- **Same shortcuts, same overlay.** Win+Shift+S opens a snipping overlay that copies Snipping Tool's: Rectangle, Window, Full screen and Freeform, plus the colour picker. Esc cancels. Recording and Text Extractor are passed to Snipping Tool.
+- **Same results.** Snips go to the clipboard and to `Pictures\Screenshots`, and a notification opens the snip in Snipping Tool's editor. Win+Print Screen saves the whole screen and Alt+Print Screen copies the active window. Print Screen follows Windows' **Use the Print Screen key to open screen capture** setting: on, it opens the snip overlay like Win+Shift+S; off, it copies the whole screen to the clipboard, and also saves it if **PrtScn saves file** is ticked. In the overlay, **Text Extractor** opens Snipping Tool's own Text Extractor (SnipHDR presses its button for you), and **Record** opens Snipping Tool's recording overlay.
 - **Correct colours.**
   - Normal (SDR) content comes out the way it looks with HDR off: in testing, 99.97% or more of pixels were identical to an HDR-off screenshot, at every SDR brightness setting.
   - HDR content (HDR video, HDR photos in browsers, games) is mapped back to SDR from the HDR frame.
@@ -51,15 +51,19 @@ The scene moved slightly between shots. Click an image for a larger view.
 | Red | On: fixing HDR screenshots |
 | Green | On, and saving HDR files too |
 
-Right-click the icon for:
+Right-click the icon for SnipHDR's menu. It follows Windows' dark or light mode.
 - **Apply SnipHDR Fix**, to turn it on or off. Greyed out while no display has HDR on, since there's nothing to fix.
 - **Save HDR File**, to tick JPEG XR, AVIF and/or PNG (HDR).
+- **PrtScn saves file** (off by default): PrtScn also saves the screenshot to `Pictures\Screenshots`, like a Win+Shift+S snip, instead of only copying it. Greyed out while Windows' **Use the Print Screen key to open screen capture** is on, since PrtScn then opens the overlay.
 - **Start with Windows**.
+- **Hide tray icon**: SnipHDR keeps running without an icon. To reach the menu then, **right-click anywhere in the Win+Shift+S overlay**, or **open SnipHDR from the Start menu**.
 - **Set default screenshot tool...**, which opens Settings at SnipHDR's page so you can choose SnipHDR (or Snipping Tool again) for Win+Shift+S.
 - **Download SnipHDR x.y.z...**, when a newer release is out. It opens the release page; run the new installer to update.
 - **Check for updates**, which checks now and answers in a message box.
 - **Check for updates at startup** (on by default): checks each time SnipHDR starts, and daily while it runs, and shows a message box when a newer release is out. A check is one request to GitHub's public release list; SnipHDR sends nothing else and never downloads anything by itself.
+- **Collect diagnostics...**: see [Reporting a problem](#reporting-a-problem).
 - **Exit**.
+- The installed version, at the bottom.
 
 Turning **Apply SnipHDR Fix** off hands every shortcut back to Windows: Win+Shift+S and Print Screen open Snipping Tool, with its own HDR correction.
 
@@ -92,6 +96,12 @@ Win+Shift+S doesn't start Snipping Tool directly. Windows opens an `ms-screencli
 - HDR files are saved only for snips entirely on HDR displays.
 - Print Screen over apps running as administrator (some games) relies on the key helper. If its signing failed during setup, the log (`%LOCALAPPDATA%\SnipHDRpp.log`) says "Print Screen over administrator windows: off", and those shortcuts go to Windows unfixed while such an app is in front; reinstalling retries.
 
+## Reporting a problem
+
+1. Right-click the SnipHDR icon (or right-click in the Win+Shift+S overlay if the icon is hidden) and choose **Collect diagnostics...**. SnipHDR saves a zip to `%LOCALAPPDATA%\SnipHDR\Diagnostics` and shows it in File Explorer. It has SnipHDR's logs and settings and a `system.txt` with your Windows and Snipping Tool versions, displays (resolution, scaling, HDR, SDR brightness), graphics card, shortcut settings, and which apps that also use Print Screen are running. It has no screenshots.
+2. Look inside before sharing: the logs include your Windows user name (in file paths) and the titles of windows you snipped.
+3. [Open an issue](https://github.com/LinSDK/sniphdr/issues/new/choose), describe what happened, and attach the zip. For colour problems, attach the screenshot too (and its `.jxr` if **Save HDR File** was on).
+
 ## Building from source
 
 The source is laid out like this:
@@ -119,7 +129,7 @@ Then run:
 installer\build-release.ps1
 ```
 
-It builds the native libraries on the first run, then runs the tests, publishes the app and writes `Releases\SnipHDR-<version>-Setup.exe`. The version number lives in `Directory.Build.props`.
+It builds the native libraries on the first run, then runs the tests, publishes the app and writes `SnipHDR-<version>-Setup.exe` to a `Releases` folder next to the repository (pass `-OutputDir <folder>` to write it elsewhere). The version number lives in `Directory.Build.props`.
 
 ## Changelog
 

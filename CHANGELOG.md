@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.0.5 (2026-12-13)
+
+### Fixed
+- **Text Extractor (OCR) opens Snipping Tool's Text Extractor.** The overlay's Text Extractor button opened Snipping Tool's overlay in screenshot mode, so selecting text took a screenshot instead. Snipping Tool has no link that opens it in Text Extractor mode, so SnipHDR now opens Snipping Tool's overlay and presses its Text Extractor button for you, through Windows' accessibility interface. It doesn't depend on Snipping Tool's Win+Shift+T shortcut, which PowerToys' Text Extractor also uses.
+- **Record opens Snipping Tool's recording overlay** instead of the Snipping Tool app window.
+- **Windows' Text Extractor and screen recording shortcuts always go to Snipping Tool.** SnipHDR could have taken them for a normal snip.
+- **"Win+Shift+S isn't using SnipHDR" is now a message box**, with a button to open Settings. It was a notification, which is easy to miss and doesn't show at all when notifications are turned off for SnipHDR. Windows can reset this choice after an update, and snips would then quietly be washed out again.
+
+### Changed
+- **PrtScn copies to the clipboard only by default**, as in Windows. **PrtScn saves file** in the menu also saves it to `Pictures\Screenshots`, named and announced like a Win+Shift+S snip. (Win+PrtScn always saves, as before.)
+
+### Added
+- **Hide tray icon.** SnipHDR keeps running without an icon. Its menu is still there: right-click anywhere in the Win+Shift+S overlay, or open SnipHDR from the Start menu.
+- **The menu follows Windows' dark or light mode**, like Windows' own context menus.
+- **The installed version** is shown at the bottom of the menu.
+- **Collect diagnostics...** in the menu saves a zip with SnipHDR's logs, settings and a system report (Windows and Snipping Tool versions, displays, graphics card, shortcut settings, running apps that also use Print Screen), and shows it in File Explorer. The repository has a matching problem-report form.
+- **A message box if Text Extractor can't be switched on**, shown once per run. It would most likely mean a Snipping Tool update changed its overlay.
+
 ## v0.0.4 (2026-12-06)
 
 ### Fixed

@@ -17,7 +17,9 @@ namespace SnipHdr.App.Resident;
 internal sealed class ResidentApp
 {
     private const string WindowClass = "SnipHDR.Resident";
-    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_PRINTSCREEN = WM_APP + 3, WM_KEYS_QUERY = WM_APP + 4, WM_UPDATE_CHECKED = WM_APP + 5;
+    private const uint WM_APP = 0x8000, WM_TRAY = WM_APP + 1, WM_LINK = WM_APP + 2, WM_PRINTSCREEN = WM_APP + 3, WM_KEYS_QUERY = WM_APP + 4, WM_UPDATE_CHECKED = WM_APP + 5,
+        WM_SHOW_MENU = WM_APP + 6, WM_MENU_COMMAND = WM_APP + 7;
+    private const uint MF_GRAYED = 0x3, MF_POPUP = 0x10, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     private const uint WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E, WM_CONTEXTMENU = 0x7B;
     private const uint WM_TIMER = 0x113, WM_DPICHANGED = 0x2E0, WM_CLOSE = 0x10, WM_HOTKEY = 0x312;
     private const int HotkeyPrintScreen = 1, HotkeyAltPrintScreen = 2;
@@ -27,7 +29,7 @@ internal sealed class ResidentApp
 
     private enum Command
     {
-        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng, Autostart, DownloadUpdate, CheckUpdatesNow, CheckUpdatesAtStartup,
+        Enabled = 1, Status, FixDefault, Exit, HdrAvif, HdrJxr, HdrPng, Autostart, DownloadUpdate, CheckUpdatesNow, CheckUpdatesAtStartup, PrintScreenSaves, HideIcon, Version, Diagnostics,
     }
 
     private readonly AppSettings _settings = AppSettings.Load();
@@ -60,7 +62,9 @@ internal sealed class ResidentApp
             // foreground rights the handler passed on, so it opens Snipping Tool.
             if (firstLink is null)
             {
-                Program.Log("already running");
+                // Opened again (Start menu): show the running SnipHDR's menu, the way back in with the icon hidden.
+                bool shown = LinkPipe.Send(LinkPipe.ShowMenu, 2000) == LinkPipe.Taken;
+                Program.Log($"already running; menu shown: {shown}");
                 return 0;
             }
 
@@ -79,10 +83,17 @@ internal sealed class ResidentApp
         using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\SnipHDR"))
             key.SetValue("AppPath", Environment.ProcessPath!);
 
+        MenuTheme.Apply();
         RefreshState();
         AddTrayIcon();
         LinkPipe.Serve(link =>
         {
+            if (link == LinkPipe.ShowMenu)
+            {
+                PostMessage(_window, WM_SHOW_MENU, IntPtr.Zero, IntPtr.Zero);
+                return true;
+            }
+
             // Links SnipHDR won't handle go back to the handler, which opens Snipping Tool itself: Windows gave it,
             // not this background app, the right to bring Snipping Tool's overlay to the front.
             ScreenClipRequest request = ScreenClipRequest.Parse(link);
@@ -122,6 +133,15 @@ internal sealed class ResidentApp
     {
         switch (message)
         {
+            case WM_SHOW_MENU:
+                GetCursorPos(out POINT pointer);
+                ShowMenu(pointer.X, pointer.Y);
+                return IntPtr.Zero;
+
+            case WM_MENU_COMMAND:
+                RunCommand((Command)(int)wParam);
+                return IntPtr.Zero;
+
             case WM_UPDATE_CHECKED:
                 Interlocked.Exchange(ref _checkingUpdates, 0);
                 UpdateChecked(_updateResult, manual: wParam != IntPtr.Zero);
@@ -149,7 +169,8 @@ internal sealed class ResidentApp
                         StartSnip(null, "PrtScn");
                         break;
                     case PrintScreenKey.Plain:
-                        StartJob("PrtScn", () => SnipJobs.Screenshot(flash: false, "PrtScn", _settings.SaveHdrFiles));
+                        StartJob("PrtScn", () => SnipJobs.Screenshot(flash: false, "PrtScn", _settings.SaveHdrFiles,
+                            _settings.PrintScreenSavesFile ? ScreenshotSave.LikeSnip : ScreenshotSave.None));
                         break;
                     case PrintScreenKey.Win:
                         StartJob("Win+PrtScn", () => SnipJobs.Screenshot(flash: true, "Win+PrtScn", _settings.SaveHdrFiles));
@@ -180,6 +201,7 @@ internal sealed class ResidentApp
 
             case WM_SETTINGCHANGE:
             case WM_DPICHANGED:
+                MenuTheme.Apply(); // dark or light mode may have changed
                 RefreshState();
                 UpdateTrayIcon(NIM_MODIFY); // taskbar theme or scale may have changed
                 return IntPtr.Zero;
@@ -219,7 +241,7 @@ internal sealed class ResidentApp
         }
     }
 
-    private void StartSnip(SnipMode? mode, string source) => StartJob($"snip ({source})", () => SnipJobs.Snip(_settings, mode));
+    private void StartSnip(SnipMode? mode, string source) => StartJob($"snip ({source})", () => SnipJobs.Snip(_settings, mode, contextMenu: ShowMenuOverOverlay));
 
     /// <summary>Runs a job on its own STA thread. One at a time: a second shortcut while the overlay is up is ignored, as in Windows.</summary>
     private void StartJob(string name, Func<int> job)
@@ -292,9 +314,11 @@ internal sealed class ResidentApp
             if (!isDefault && _settings.Enabled)
             {
                 Program.Log($"Win+Shift+S no longer opens SnipHDR (default is {ProtocolRegistration.CurrentDefaultProgId() ?? "unset"})");
-                Notifications.Message("Win+Shift+S isn't using SnipHDR",
-                    "Windows has a different app set for screen snips. Select here to choose SnipHDR again.",
-                    ProtocolRegistration.DefaultAppsSettingsUri, "default");
+                // A message box, not a notification: those are easy to miss or turned off, and without SnipHDR
+                // Win+Shift+S quietly gives washed-out snips again.
+                Dialogs.Show("Win+Shift+S isn't using SnipHDR anymore. Windows has a different app set for screen snips, "
+                    + "often after a Windows or Snipping Tool update, so snips will be washed out again.\n\n"
+                    + "Open Settings to choose SnipHDR again?", ProtocolRegistration.DefaultAppsSettingsUri, warning: true);
             }
 
             _isDefault = isDefault;
@@ -498,7 +522,12 @@ internal sealed class ResidentApp
         : _settings.SaveHdrFiles != HdrFileFormats.None ? TrayState.SavingHdr
         : TrayState.Fixing;
 
-    private void ShowMenu(int x, int y)
+    /// <summary>
+    /// SnipHDR's menu: the same from the tray icon, from a right-click in the Win+Shift+S overlay, and when SnipHDR is
+    /// opened again from the Start menu (the ways in while the tray icon is hidden). The installed version is the
+    /// last line.
+    /// </summary>
+    private IntPtr BuildMenu()
     {
         IntPtr menu = CreatePopupMenu();
         // With no display in HDR there is nothing to fix, so the switch is greyed out (and shown off); the choice
@@ -513,25 +542,57 @@ internal sealed class ResidentApp
         Append(formats, Command.HdrJxr, "JPEG XR\t.jxr", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.JpegXr));
         Append(formats, Command.HdrAvif, "AVIF\t.avif", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.Avif));
         Append(formats, Command.HdrPng, "PNG (HDR)\t HDR.png", isChecked: _settings.SaveHdrFiles.HasFlag(HdrFileFormats.Png));
-        AppendMenu(menu, 0x10 /* MF_POPUP */ | (_engaged ? 0 : 0x3u /* MF_GRAYED */), (UIntPtr)(nuint)formats, "Save HDR File");
+        AppendMenu(menu, MF_POPUP | (_engaged ? 0 : MF_GRAYED), (UIntPtr)(nuint)formats, "Save HDR File");
 
-        AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+        // With "Use the Print Screen key to open screen capture" on, PrtScn opens the overlay, which always saves.
+        Append(menu, Command.PrintScreenSaves, _printScreenOpensSnip ? "PrtScn saves file (PrtScn opens the snip overlay)" : "PrtScn saves file",
+            isChecked: _settings.PrintScreenSavesFile && !_printScreenOpensSnip, disabled: _printScreenOpensSnip);
+
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
         Append(menu, Command.Autostart, "Start with Windows", isChecked: Program.AutostartIsOn);
+        Append(menu, Command.HideIcon, "Hide tray icon", isChecked: _settings.HideTrayIcon);
         Append(menu, Command.FixDefault, _isDefault ? "Set default screenshot tool..." : "Set default screenshot tool... (not SnipHDR)");
-        AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
 
         if (_update is { } update)
             Append(menu, Command.DownloadUpdate, $"Download SnipHDR {update.Version}...");
         Append(menu, Command.CheckUpdatesNow, "Check for updates");
         Append(menu, Command.CheckUpdatesAtStartup, "Check for updates at startup", isChecked: _settings.CheckForUpdates);
-        AppendMenu(menu, 0x800 /* MF_SEPARATOR */, 0, null);
+        Append(menu, Command.Diagnostics, "Collect diagnostics...");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
         Append(menu, Command.Exit, "Exit");
+        AppendMenu(menu, MF_SEPARATOR, 0, null);
+        Append(menu, Command.Version, $"SnipHDR {UpdateCheck.Current}", disabled: true);
+        return menu;
+    }
 
+    /// <summary>The menu from the tray icon, or when SnipHDR is opened again (at the pointer).</summary>
+    private void ShowMenu(int x, int y)
+    {
+        IntPtr menu = BuildMenu();
         SetForegroundWindow(_window);
-        var command = (Command)TrackPopupMenuEx(menu, 0x100 /* TPM_RETURNCMD */ | 0x2 /* TPM_RIGHTBUTTON */, x, y, _window, IntPtr.Zero);
+        var command = (Command)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, _window, IntPtr.Zero);
         PostMessage(_window, 0, IntPtr.Zero, IntPtr.Zero);
         DestroyMenu(menu);
+        RunCommand(command);
+    }
 
+    /// <summary>
+    /// The menu over the Win+Shift+S overlay, on the overlay's thread and owned by its window. The choice runs on
+    /// the tray app's thread, like a tray-menu choice; true (Exit) closes the overlay too.
+    /// </summary>
+    private bool ShowMenuOverOverlay(IntPtr owner, int x, int y)
+    {
+        IntPtr menu = BuildMenu();
+        var command = (Command)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, owner, IntPtr.Zero);
+        DestroyMenu(menu);
+        if (command != 0)
+            PostMessage(_window, WM_MENU_COMMAND, (IntPtr)(int)command, IntPtr.Zero);
+        return command == Command.Exit;
+    }
+
+    private void RunCommand(Command command)
+    {
         switch (command)
         {
             case Command.Enabled when _anyHdr:
@@ -553,8 +614,29 @@ internal sealed class ResidentApp
                 UpdateTrayIcon(NIM_MODIFY);
                 Program.Log($"save HDR files: {(_settings.SaveHdrFiles == HdrFileFormats.None ? "off" : HdrSnipFile.Describe(_settings.SaveHdrFiles))}");
                 break;
+            case Command.PrintScreenSaves when !_printScreenOpensSnip:
+                _settings.PrintScreenSavesFile = !_settings.PrintScreenSavesFile;
+                _settings.Save();
+                Program.Log($"PrtScn saves file: {(_settings.PrintScreenSavesFile ? "on" : "off")}");
+                break;
             case Command.Autostart:
                 Program.SetAutostart(!Program.AutostartIsOn);
+                break;
+            case Command.HideIcon:
+                _settings.HideTrayIcon = !_settings.HideTrayIcon;
+                _settings.Save();
+                Program.Log($"tray icon {(_settings.HideTrayIcon ? "hidden" : "shown")}");
+                if (_settings.HideTrayIcon)
+                {
+                    RemoveTrayIcon();
+                    Dialogs.Show("SnipHDR keeps running without its tray icon.\n\n"
+                        + "To open this menu again, right-click anywhere in the Win+Shift+S overlay, or open SnipHDR from the Start menu.");
+                }
+                else
+                {
+                    AddTrayIcon();
+                }
+
                 break;
             case Command.FixDefault:
                 Process.Start(new ProcessStartInfo(ProtocolRegistration.DefaultAppsSettingsUri) { UseShellExecute = true });
@@ -570,11 +652,32 @@ internal sealed class ResidentApp
                 _settings.Save();
                 Program.Log($"update check at startup {(_settings.CheckForUpdates ? "on" : "off")}");
                 break;
+            case Command.Diagnostics:
+                new Thread(CollectDiagnostics) { IsBackground = true, Name = "Diagnostics" }.Start();
+                break;
             case Command.Exit:
                 DestroyWindow(_window);
                 break;
         }
     }
+
+    /// <summary>Zips the logs, settings and a system report, shows the zip in Explorer, and says it's done.</summary>
+    private static void CollectDiagnostics()
+    {
+        try
+        {
+            string zip = Diagnostics.Collect();
+            Program.Log($"diagnostics saved: {zip}");
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+            Dialogs.Show($"Diagnostics collected.\n\nSaved {Path.GetFileName(zip)} in {Path.GetDirectoryName(zip)}.");
+        }
+        catch (Exception e)
+        {
+            Program.Log($"diagnostics failed: {e}");
+            Dialogs.Show($"SnipHDR couldn't collect diagnostics.\n\n{e.Message}", warning: true);
+        }
+    }
+
     private static void Append(IntPtr menu, Command command, string text, bool isChecked = false, bool disabled = false)
         => AppendMenu(menu, (isChecked ? 0x8u : 0) | (disabled ? 0x3u : 0), (UIntPtr)(uint)command, text);
 
@@ -585,6 +688,8 @@ internal sealed class ResidentApp
 
     private void AddTrayIcon()
     {
+        if (_settings.HideTrayIcon)
+            return;
         UpdateTrayIcon(NIM_ADD);
         var data = NewIconData();
         data.uVersion = 4;
@@ -593,6 +698,8 @@ internal sealed class ResidentApp
 
     private void UpdateTrayIcon(uint action)
     {
+        if (_settings.HideTrayIcon)
+            return;
         IntPtr old = _icon;
         uint dpi = GetDpiForWindow(_window);
         _icon = AppIcon.CreateTrayIcon(GetSystemMetricsForDpi(49 /* SM_CXSMICON */, dpi == 0 ? 96 : dpi), IconState);
@@ -664,6 +771,8 @@ internal sealed class ResidentApp
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref MSG msg);
     [DllImport("user32.dll")] private static extern IntPtr SetTimer(IntPtr hwnd, IntPtr id, uint elapse, IntPtr callback);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);

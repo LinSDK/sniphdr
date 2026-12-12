@@ -12,6 +12,9 @@ public class ScreenClipRequestTests
     [InlineData("ms-screenclip:///?source=PrintScreen", ScreenClipRoute.Snip, "PrintScreen")] // PrtScn with "open screen capture" on
     [InlineData("ms-screenclip:?source=SnipHDR", ScreenClipRoute.Snip, "SnipHDR")]
     [InlineData("ms-screenclip://capture/video?user-agent=SnipHDR", ScreenClipRoute.Forward, "")]
+    [InlineData("ms-screenclip:?source=TextExtractorHotKey", ScreenClipRoute.Forward, "TextExtractorHotKey")] // Text Extractor shortcut
+    [InlineData("ms-screenclip:///?source=ScreenRecorderHotKey", ScreenClipRoute.Forward, "ScreenRecorderHotKey")] // Win+Shift+R
+    [InlineData("ms-screenclip:?type=recording", ScreenClipRoute.Forward, "")]
     [InlineData("ms-screenclip://capture/image?rectangle&enabledModes=All&user-agent=App&redirect-uri=app%3A%2F%2Fback", ScreenClipRoute.Forward, "")]
     [InlineData("ms-screenclip:edit?source=App", ScreenClipRoute.Forward, "App")]
     [InlineData("ms-screenclip:?delayInSeconds=3", ScreenClipRoute.Forward, "")]

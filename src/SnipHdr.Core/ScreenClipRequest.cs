@@ -24,6 +24,15 @@ public sealed record ScreenClipRequest(ScreenClipRoute Route, SnipMode? Mode, st
     private static readonly HashSet<string> SnipParameters = new(StringComparer.OrdinalIgnoreCase) { "source", "clippingMode", "user-agent" };
 
     /// <summary>
+    /// Sources of Windows' other Snipping Tool shortcuts (Text Extractor, screen recording). They're Snipping Tool
+    /// features, so they always go to Snipping Tool.
+    /// </summary>
+    public const string TextExtractorSource = "TextExtractorHotKey", ScreenRecorderSource = "ScreenRecorderHotKey";
+
+    /// <summary>Opens Snipping Tool's overlay in screen-recording mode (checked on Snipping Tool 11.2608).</summary>
+    public const string ScreenRecorderLink = Scheme + ":?type=recording";
+
+    /// <summary>
     /// Routes a link. Windows sends <c>ms-screenclip:?source=HotKey</c> or <c>ms-screenclip:///?source=HotKey</c> for
     /// Win+Shift+S and <c>source=PrintScreen</c> for the Print Screen key. Links with a path (capture/video,
     /// capture/image with a redirect, edit, ...) or unknown parameters go to Snipping Tool.
@@ -41,7 +50,8 @@ public sealed record ScreenClipRequest(ScreenClipRoute Route, SnipMode? Mode, st
         string source = query.GetValueOrDefault("source", "");
         forward = forward with { Source = source };
 
-        if (path.Length > 0 || query.Keys.Any(k => !SnipParameters.Contains(k)))
+        if (path.Length > 0 || query.Keys.Any(k => !SnipParameters.Contains(k))
+            || source.Equals(TextExtractorSource, StringComparison.OrdinalIgnoreCase) || source.Equals(ScreenRecorderSource, StringComparison.OrdinalIgnoreCase))
             return forward;
 
         SnipMode? mode = null;

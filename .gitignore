@@ -483,7 +483,30 @@ $RECYCLE.BIN/
 # Lab captures (contain screen contents)
 lab-output/
 
-# SnipHDR: native build tree (vcpkg) and installer staging
+# ----- SnipHDR -----
+
+# Built installers: published as GitHub release assets. The build writes them next to the repository,
+# but an older build or a copy could still leave a Releases folder here.
+/Releases/
+
+# Native build tree (vcpkg), the built DLLs and installer staging
 native/installed/
 native/vcpkg_installed/
+native/obj/
+native/bin/
 installer/publish/
+
+# Scratch output from the lab and pattern tools (screen captures may show personal content)
+tools/**/out/
+*.jxr
+*.avif
+!docs/**/*.jxr
+!docs/**/*.avif
+
+# Code-signing keys and certificates never go in the repo
+*.pfx
+*.p12
+*.cer
+*.key
+*.pvk
+*.snk
