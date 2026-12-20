@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.6 (2026-12-20)
+
+### Fixed
+- **Blocky light areas in Auto HDR games.** Auto HDR lifts a game's light backgrounds to just above (or just below) SDR white. SnipHDR fixes HDR content in 16-pixel squares, and in such areas it couldn't tell squares apart, so some were fixed and others stayed clipped to pure white, a visible patchwork of white and grey blocks. Those squares now join the rest of the game, so the whole game window is fixed alike, including its top rows where they share a square with the title bar. Normal windows next to the game, and the title bar itself, are unaffected.
+
 ## v0.0.5 (2026-12-13)
 
 ### Fixed

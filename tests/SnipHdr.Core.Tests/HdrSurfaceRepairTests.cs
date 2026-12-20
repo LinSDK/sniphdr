@@ -184,6 +184,78 @@ public class HdrSurfaceRepairTests
     }
 
     [Fact]
+    public void LightAreasInAGameAreRebuiltAlikeNotInBlocks()
+    {
+        // The game from Scene(), with a 48x48 light background (Auto HDR's light grey UI): tiles just above SDR white
+        // (1.04x) and tiles just below it, off SDR levels (0.993x). Windows clips all of it to 255, and neither tile
+        // can vote: before, some were rebuilt and some stayed 255, a visible patchwork. All must be rebuilt.
+        var (half, windows, _) = Scene();
+        var white = new ScRgbConverter(Scale, hdrWhite: 1.32);
+        for (int y = 32; y < 80; y++)
+        {
+            for (int x = 48; x < 96; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                double level = ((x / 16) + (y / 16)) % 2 == 0 ? 1.04 : 0.993;
+                for (int c = 0; c < 3; c++)
+                    half[i + c] = BitConverter.HalfToUInt16Bits((Half)(Scale * (level + 0.001 * c)));
+                windows[i] = windows[i + 1] = windows[i + 2] = 255;
+            }
+        }
+
+        HdrSurfaceRepair.Apply(half, windows, 128, 96, Scaled, Unscaled, _ => white, out _);
+
+        for (int y = 32; y < 80; y++)
+        {
+            for (int x = 48; x < 96; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                Assert.Equal(white.Map(half[i]), windows[i + 2]);
+            }
+        }
+    }
+
+    [Fact]
+    public void LightGameRowsSharingATileWithATitleBarAreRebuilt()
+    {
+        // The game's top edge falls inside a tile (y 20, tiles start at 16): rows 16..19 are a title bar (SDR, drawn
+        // right by Windows), rows 20..31 the game's light background, which Windows clips to 255 and which can't vote.
+        // That tile isn't HDR (the title bar outvotes the game), but the game rows in it must still be rebuilt.
+        var (half, windows, _) = Scene();
+        var white = new ScRgbConverter(Scale, hdrWhite: 1.32);
+        var random = new Random(3);
+        for (int y = 16; y < 32; y++)
+        {
+            for (int x = 32; x < 96; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                for (int c = 0; c < 3; c++)
+                {
+                    double linear = y < 20
+                        ? Transfer.ToLinear(random.Next(256) / 255.0, TransferFunction.SrgbPiecewise)
+                        : (x % 2 == 0 ? 1.04 : 0.993) + 0.001 * c;
+                    half[i + c] = BitConverter.HalfToUInt16Bits((Half)(linear * Scale));
+                }
+
+                ScRgbConverter windowsWay = y < 20 ? Scaled : Unscaled;
+                windows[i] = windowsWay.Map(half[i + 2]);
+                windows[i + 1] = windowsWay.Map(half[i + 1]);
+                windows[i + 2] = windowsWay.Map(half[i]);
+            }
+        }
+
+        byte[] original = (byte[])windows.Clone();
+        HdrSurfaceRepair.Apply(half, windows, 128, 96, Scaled, Unscaled, _ => white, out _);
+
+        for (int x = 32; x < 96; x++)
+        {
+            int title = (17 * 128 + x) * 4, game = (21 * 128 + x) * 4;
+            Assert.Equal(original[title + 2], windows[title + 2]); // title bar untouched
+            Assert.Equal(white.Map(half[game]), windows[game + 2]); // game row rebuilt, not left at 255
+        }
+    }
+
+    [Fact]
     public void WindowFramesAreNeverRebuilt()
     {
         // The rebuilt game from RebuildsTheGameAndLeavesSdrContentAlone, with a "title bar" strip marked over its top rows.
