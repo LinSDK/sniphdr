@@ -26,6 +26,8 @@ if (-not (Test-Path (Join-Path $root 'native\bin\sniphdr_avif.dll'))) {
 
 if (-not $SkipTests) {
     Invoke-Step 'tests' { dotnet test (Join-Path $root 'tests\SnipHdr.Core.Tests') -c Release -nologo -v q }
+    # Capture and overlay, on this PC's graphics card. Nothing appears on screen.
+    Invoke-Step 'capture and overlay tests' { dotnet test (Join-Path $root 'tests\SnipHdr.App.Tests') -c Release -nologo -v q }
 }
 
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }

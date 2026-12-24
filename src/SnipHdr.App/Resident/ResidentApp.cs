@@ -50,6 +50,7 @@ internal sealed class ResidentApp
     private (AvailableUpdate? Update, string? Error) _updateResult;
     private int _checkingUpdates;
     private int _busy;
+    private long _jobEnded; // Environment.TickCount64 when the last job ended; 0 once its memory is released
 
     public ResidentApp() => _procedure = WindowProcedure;
 
@@ -195,6 +196,10 @@ internal sealed class ResidentApp
                 return IntPtr.Zero;
 
             case WM_TIMER:
+                ReleaseSnipMemory();
+                RefreshState();
+                return IntPtr.Zero;
+
             case WM_DISPLAYCHANGE:
                 RefreshState();
                 return IntPtr.Zero;
@@ -264,11 +269,39 @@ internal sealed class ResidentApp
             }
             finally
             {
+                Volatile.Write(ref _jobEnded, Environment.TickCount64);
                 Volatile.Write(ref _busy, 0);
             }
         }) { IsBackground = true, Name = name };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
+    }
+
+    /// <summary>
+    /// Hands a finished snip's memory back to Windows once SnipHDR is idle: a 4K HDR snip needs a few hundred MB, and
+    /// .NET would otherwise sit on it until the next one. Called every few seconds. The log line shows whether memory
+    /// grows from snip to snip.
+    /// </summary>
+    private void ReleaseSnipMemory()
+    {
+        long ended = Volatile.Read(ref _jobEnded);
+        if (ended == 0 || Volatile.Read(ref _busy) == 1 || Environment.TickCount64 - ended < 1000)
+            return;
+
+        Volatile.Write(ref _jobEnded, 0);
+        Task.Run(async () =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers(); // releases Windows' capture objects
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+            // .NET and the graphics driver let go of the last of it within about 20 seconds.
+            await Task.Delay(TimeSpan.FromSeconds(25));
+            if (Volatile.Read(ref _busy) == 1 || Volatile.Read(ref _jobEnded) != 0)
+                return; // another snip came in between; it gets its own line
+            using var process = Process.GetCurrentProcess();
+            Program.Log($"idle: {process.PrivateMemorySize64 / 1048576} MB, {process.Threads.Count} threads");
+        });
     }
 
     /// <summary>Follows the On switch, HDR and the default-handler choice. SnipHDR steps aside (hands everything to Windows) when off or when no display has HDR on.</summary>

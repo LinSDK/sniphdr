@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Vortice.Direct2D1;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -43,8 +44,16 @@ internal sealed class GraphicsDevice : IDisposable
 
     public ID2D1DeviceContext Context { get; }
 
+    /// <summary>
+    /// References to the device still held after <see cref="Dispose"/>; must be 0. Anything drawn with it and not
+    /// released keeps the device, its driver threads and every texture in memory until SnipHDR exits.
+    /// </summary>
+    public int LeftoverReferences { get; private set; }
+
     public void Dispose()
     {
+        IntPtr device = Device.NativePointer;
+        Marshal.AddRef(device);
         RoundStroke.Dispose();
         Context.Dispose();
         D2DDevice.Dispose();
@@ -52,5 +61,6 @@ internal sealed class GraphicsDevice : IDisposable
         DxgiFactory.Dispose();
         DxgiDevice.Dispose();
         Device.Dispose();
+        LeftoverReferences = Marshal.Release(device);
     }
 }

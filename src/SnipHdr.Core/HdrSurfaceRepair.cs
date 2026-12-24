@@ -11,14 +11,21 @@ namespace SnipHdr.Core;
 ///
 /// Every pixel can be checked against both explanations, because the FP16 frame of the same moment is known.
 /// One is "scaled" (the exact conversion matches) and the other is "unscaled" (conversion with scale 1 matches).
-/// The screen is judged in 16-pixel tiles, because games animate between the two captures and single pixels are
-/// noisy. Tiles where the unscaled explanation wins are rebuilt from the FP16 frame. At a tile's edge with
-/// ordinary windows, each pixel goes with its own explanation, so the edge of a game window stays sharp.
+/// The screen is judged in 16-pixel tiles, because single pixels are noisy. Tiles where the unscaled explanation wins
+/// are rebuilt from the FP16 frame. At a tile's edge with ordinary windows, each pixel goes with its own explanation,
+/// so the edge of a game window stays sharp.
+///
+/// Both frames must show the same moment (see <see cref="FramePairing"/>). Where something moved in between, neither
+/// explanation fits, and the picture would be stitched together from both moments: ghosting. Without an 8-bit
+/// rendering of the same moment, use <see cref="ConvertAlone"/>.
 ///
 /// Some tiles can't vote: where content is near or just above SDR white (Auto HDR lifts a light grey UI background
 /// to about 1.05x white), both explanations and Windows' rendering are all (nearly) pure white. Such tiles join an
 /// HDR surface they touch when their pixels are above white or off SDR levels and none look like SDR content, so the
 /// whole surface is rebuilt alike instead of in a patchwork of rebuilt and clipped tiles.
+///
+/// The reverse happens too: a few tiles inside a game look like SDR content by chance, such as a flat grey that lands
+/// on an SDR level. See <see cref="JoinEnclosedPatches"/>.
 /// </remarks>
 public static class HdrSurfaceRepair
 {
@@ -37,8 +44,30 @@ public static class HdrSurfaceRepair
     private const float AboveWhite = 1.005f;
 
     /// <summary>
+    /// Makes the 8-bit picture from the FP16 frame alone, for when there is no 8-bit rendering of the same moment.
+    /// Everything gets the exact conversion, except HDR surfaces, which are found from their own evidence as at 80 nits
+    /// (see <see cref="ClassifySdrInside"/>). Only translucent system surfaces come out slightly different from Windows'
+    /// rendering.
+    /// </summary>
+    /// <param name="scaled">The exact conversion at the monitor's SDR white scale.</param>
+    /// <param name="outputForWhite">Makes the HDR conversion for a white level (multiple of SDR white).</param>
+    /// <param name="measuredWhite">The white measured in the HDR regions; null when there were none.</param>
+    /// <param name="sdrOnly">Areas known to be SDR (window title bars and borders), in this image's pixels.</param>
+    /// <param name="rebuilt">The number of pixels that got the HDR conversion.</param>
+    public static byte[] ConvertAlone(ReadOnlySpan<ushort> rgbaHalf, int width, int height, ScRgbConverter scaled,
+        Func<double, ScRgbConverter> outputForWhite, out double? measuredWhite, out int rebuilt, IReadOnlyList<PixelRect>? sdrOnly = null)
+    {
+        int length = checked(width * height * 4);
+        var bgra = new byte[length];
+        scaled.ConvertPixels(rgbaHalf[..length], bgra);
+        // With the same conversion for both explanations no pixel votes, and the frame is judged by its own evidence.
+        rebuilt = Apply(rgbaHalf, bgra, width, height, scaled, scaled, outputForWhite, out measuredWhite, sdrOnly);
+        return bgra;
+    }
+
+    /// <summary>
     /// Rebuilds the over-bright parts of <paramref name="bgra"/> (Windows' 8-bit rendering, changed in place) from
-    /// <paramref name="rgbaHalf"/> (the FP16 frame of the same monitor).
+    /// <paramref name="rgbaHalf"/> (the FP16 frame of the same monitor at the same moment).
     /// </summary>
     /// <param name="scaled">The exact conversion at the monitor's SDR white scale.</param>
     /// <param name="unscaled">The conversion at scale 1: what Windows does to HDR surfaces.</param>
@@ -76,9 +105,9 @@ public static class HdrSurfaceRepair
         if (count == 0)
             return 0;
 
-        // At 80 nits (scale 1) the two explanations are the same conversion, so pixels can't vote: SDR content is
-        // already right, and HDR surfaces are found from their own evidence alone (see ClassifySdrInside). Auto HDR
-        // still expands games to the display's peak, so they still need rebuilding.
+        // At 80 nits (scale 1), and in ConvertAlone, the two explanations are the same conversion, so pixels can't vote:
+        // SDR content is already right, and HDR surfaces are found from their own evidence alone (see
+        // ClassifySdrInside). Auto HDR still expands games to the display's peak, so they still need rebuilding.
         bool blind = scaled.SdrWhiteScale == unscaled.SdrWhiteScale;
 
         // Clearly above SDR white: scaling an SDR image can overshoot white a little, HDR content goes well past it.
@@ -92,6 +121,7 @@ public static class HdrSurfaceRepair
         var offLevel = new int[tilesX * tilesY];  // pixels that are not (Auto HDR output, HDR media)
         var bright = new int[tilesX * tilesY];    // pixels clearly above SDR white
         var near = new int[tilesX * tilesY];      // pixels above SDR white at all
+        var pageWhite = new int[tilesX * tilesY]; // pixels exactly at SDR white
         var scaledCount = new int[tilesX * tilesY]; // pixels voting scaled (SDR evidence)
         _ = scaled.IsSdrLevel(0); // build the table before the parallel passes
         int rebuilt = 0;
@@ -110,6 +140,7 @@ public static class HdrSurfaceRepair
                 var off = new int[tilesX];
                 var above = new int[tilesX];
                 var nearWhite = new int[tilesX];
+                var exactWhite = new int[tilesX];
                 var scaledVotes = new int[tilesX];
                 ushort* half = (ushort*)source;
                 byte* image = (byte*)target;
@@ -130,7 +161,10 @@ public static class HdrSurfaceRepair
 
                         // Pure black and pure white say nothing about how the content was made.
                         byte sr = scaled.Map(r), sg = scaled.Map(g), sb = scaled.Map(b);
-                        if (!((sr | sg | sb) == 0 || (sr & sg & sb) == 255))
+                        bool clipsToWhite = (sr & sg & sb) == 255;
+                        if (clipsToWhite && IsSdrWhite(scaled, r, g, b))
+                            exactWhite[x / TileSize]++;
+                        if (!((sr | sg | sb) == 0 || clipsToWhite))
                         {
                             if (scaled.IsSdrLevel(r) && scaled.IsSdrLevel(g) && scaled.IsSdrLevel(b))
                                 on[x / TileSize]++;
@@ -142,7 +176,9 @@ public static class HdrSurfaceRepair
                         // overshoots white in single channels (e.g. red 1.09x, green 0.6x); that isn't HDR.
                         float luminance = 0.2126f * (float)BitConverter.UInt16BitsToHalf(r) + 0.7152f * (float)BitConverter.UInt16BitsToHalf(g)
                             + 0.0722f * (float)BitConverter.UInt16BitsToHalf(b);
-                        if (luminance > aboveWhiteLimit)
+                        // A light tint can be above white in one channel only (lavender: blue 1.06x, the rest 0.997x).
+                        // Unlike a ClearType fringe, all of it is at least about white, so the exact conversion clips it.
+                        if (luminance > aboveWhiteLimit || (clipsToWhite && Highest(r, g, b) > aboveWhiteLimit))
                             nearWhite[x / TileSize]++;
                         if (luminance > brightLimit)
                         {
@@ -174,6 +210,7 @@ public static class HdrSurfaceRepair
                     offLevel[t] = off[tx];
                     bright[t] = above[tx];
                     near[t] = nearWhite[tx];
+                    pageWhite[t] = exactWhite[tx];
                     scaledCount[t] = scaledVotes[tx];
                 }
             });
@@ -185,6 +222,10 @@ public static class HdrSurfaceRepair
                 // Windows' rendering is already right everywhere except real HDR regions: rebuild only those.
                 for (int t = 0; t < hdrTile.Length; t++)
                     hdrTile[t] &= !sdrInside[t];
+            }
+            else
+            {
+                JoinEnclosedPatches(hdrTile, sdrInside, pageWhite, tilesX, tilesY);
             }
 
             // The white the HDR regions reach: 99.9th percentile of their brightest channel.
@@ -321,6 +362,10 @@ public static class HdrSurfaceRepair
         return rebuilt;
     }
 
+    /// <summary>The highest of the three channels.</summary>
+    private static float Highest(ushort r, ushort g, ushort b)
+        => Math.Max((float)BitConverter.UInt16BitsToHalf(r), Math.Max((float)BitConverter.UInt16BitsToHalf(g), (float)BitConverter.UInt16BitsToHalf(b)));
+
     /// <summary>Some channel above SDR white (beyond the 0.05% that page white can be off by).</summary>
     private static bool AboveSdrWhite(ScRgbConverter scaled, ushort r, ushort g, ushort b)
     {
@@ -339,20 +384,6 @@ public static class HdrSurfaceRepair
             && F(b) is var fb && fb >= low && fb <= high;
     }
 
-    /// <summary>
-    /// Which rebuilt tiles hold SDR content drawn inside an HDR surface (a browser page, an app's UI). Those get the
-    /// exact conversion. Only regions that really are HDR (Auto HDR games, HDR video and images) get the HDR one.
-    /// </summary>
-    /// <remarks>
-    /// The exact conversion is the default, because it is right for everything SDR and keeps black and white as they
-    /// are. A region is HDR only on evidence:
-    /// - Most of its informative pixels are not on SDR levels. Pure black and pure white say nothing.
-    /// - At least 0.1% of its pixels (and 32 or more) are clearly above SDR white. Auto HDR games put their white
-    ///   at the display's peak, and HDR media go past SDR white. SDR pictures a browser has scaled land between
-    ///   levels too, but stay at or below white.
-    /// Regions are groups of touching tiles without SDR-level majority, so a game or a video is judged as a whole.
-    /// Only tiles that are mostly content (or hold bright pixels) join a region, so text next to an HDR photo stays SDR.
-    /// </remarks>
     /// <summary>
     /// Adds to HDR surfaces the touching tiles that couldn't vote (see the class remarks), repeatedly, so a large light
     /// area is reached from any edge. A tile joins when it has pixels above SDR white, or is mostly pixels off SDR
@@ -386,6 +417,20 @@ public static class HdrSurfaceRepair
         }
     }
 
+    /// <summary>
+    /// Which rebuilt tiles hold SDR content drawn inside an HDR surface (a browser page, an app's UI). Those get the
+    /// exact conversion. Only regions that really are HDR (Auto HDR games, HDR video and images) get the HDR one.
+    /// </summary>
+    /// <remarks>
+    /// The exact conversion is the default, because it is right for everything SDR and keeps black and white as they
+    /// are. A region is HDR only on evidence:
+    /// - Most of its informative pixels are not on SDR levels. Pure black and pure white say nothing.
+    /// - At least 0.1% of its pixels (and 32 or more) are clearly above SDR white. Auto HDR games put their white
+    ///   at the display's peak, and HDR media go past SDR white. SDR pictures a browser has scaled land between
+    ///   levels too, but stay at or below white.
+    /// Regions are groups of touching tiles without SDR-level majority, so a game or a video is judged as a whole.
+    /// Only tiles that are mostly content (or hold bright pixels) join a region, so text next to an HDR photo stays SDR.
+    /// </remarks>
     private static bool[] ClassifySdrInside(bool[] hdrTile, int[] onLevel, int[] offLevel, int[] bright, int[] near, int tilesX, int tilesY)
     {
         var sdr = new bool[hdrTile.Length];
@@ -393,7 +438,9 @@ public static class HdrSurfaceRepair
         for (int t = 0; t < sdr.Length; t++)
         {
             sdr[t] = true;
-            bool sdrLevels = onLevel[t] > 0 && onLevel[t] >= offLevel[t];
+            // Pixels above SDR white can't be SDR content either, so they weigh against the ones on SDR levels. (In a
+            // light tile they can be nearly all of it, and a single darker pixel on a level used to decide the tile.)
+            bool sdrLevels = onLevel[t] > 0 && onLevel[t] >= offLevel[t] + near[t];
             // Mostly-background tiles (text on a page, thin borders) never join an HDR region: anti-aliased glyph
             // edges fall between SDR levels, and chains of text tiles would otherwise reach an HDR photo nearby.
             bool dense = onLevel[t] + offLevel[t] >= TileSize * TileSize / 2;
@@ -441,6 +488,62 @@ public static class HdrSurfaceRepair
 
         return sdr;
     }
+
+    /// <summary>
+    /// Gives small patches of "SDR content" that lie entirely inside an HDR region the conversion of that region. In a
+    /// game they are chance: about one flat grey in eight lands on an SDR level, and with the exact conversion it would
+    /// show as a lighter or darker block. Patches holding page white (exactly SDR white) are real SDR content, such as
+    /// a white label on an HDR picture, and stay exact. So does anything that reaches the surface's edge: that is a page
+    /// around HDR media, not a patch inside it.
+    /// </summary>
+    private static void JoinEnclosedPatches(bool[] hdrTile, bool[] sdrInside, int[] pageWhite, int tilesX, int tilesY)
+    {
+        int region = 0;
+        for (int t = 0; t < hdrTile.Length; t++)
+            if (hdrTile[t] && !sdrInside[t])
+                region++;
+
+        var seen = new bool[hdrTile.Length];
+        var patch = new List<int>();
+        var queue = new Queue<int>();
+        for (int start = 0; start < hdrTile.Length; start++)
+        {
+            if (!hdrTile[start] || !sdrInside[start] || seen[start])
+                continue;
+
+            patch.Clear();
+            bool enclosed = true;
+            long white = 0;
+            seen[start] = true;
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+            {
+                int t = queue.Dequeue();
+                patch.Add(t);
+                white += pageWhite[t];
+                int tx = t % tilesX, ty = t / tilesX;
+                enclosed &= tx > 0 && ty > 0 && tx < tilesX - 1 && ty < tilesY - 1;
+                for (int ny = Math.Max(ty - 1, 0); ny <= Math.Min(ty + 1, tilesY - 1); ny++)
+                {
+                    for (int nx = Math.Max(tx - 1, 0); nx <= Math.Min(tx + 1, tilesX - 1); nx++)
+                    {
+                        int n = ny * tilesX + nx;
+                        enclosed &= hdrTile[n];
+                        if (hdrTile[n] && sdrInside[n] && !seen[n])
+                        {
+                            seen[n] = true;
+                            queue.Enqueue(n);
+                        }
+                    }
+                }
+            }
+
+            if (enclosed && patch.Count * 4L <= region && white * 100 < (long)patch.Count * TileSize * TileSize)
+                foreach (int t in patch)
+                    sdrInside[t] = false;
+        }
+    }
+
     private static unsafe int MaxDifference(byte* bgra, long i, byte r, byte g, byte b)
         => Math.Max(Math.Abs(bgra[i + 2] - r), Math.Max(Math.Abs(bgra[i + 1] - g), Math.Abs(bgra[i] - b)));
 }

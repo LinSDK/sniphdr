@@ -255,3 +255,60 @@ Windows' AV1 decoder ignores the identity-matrix (RGB) tag. Photos showed the im
 YUV 4:4:4 at quality 100 codes the YUV losslessly. libavif reads it back within 1 code value of 1023, the RGB-to-YUV rounding.
 
 HDR PNG appears gray in Photos because Photos ignores `cICP`, and Windows' PNG decoder returns the raw PQ values. Edge and Chrome read the tag.
+
+## Same-moment capture and memory (v0.0.7)
+
+**The report.** A snip of an Auto HDR game showed a character with open eyes over closed ones, a second copy of a hair lock, and hot pink patches on her clothes. The still parts of the scene were fine.
+
+**The cause.** The HDR (FP16) frame and Windows' 8-bit rendering came from two capture sessions, and SnipHDR used the first frame of each. Where the character had moved in between, the 8-bit frame matched neither explanation of the HDR repair, so some 16-pixel squares were rebuilt from one moment and others kept the other moment, with Windows' too-bright colours.
+
+Measured on a 3840x2160 test window, far outside the screen, that shows a new number 60 times a second:
+
+| Capture | Both frames show the same number | Time, median (90%) |
+|---|---|---|
+| v0.0.6: first frame of each session | 6 of 25 | 102 ms (118 ms) |
+| **v0.0.7: frames with the same composition time** | **25 of 25** | 114 ms (134 ms) |
+| v0.0.7, 30 new pictures a second | 25 of 25 | 103 ms (153 ms) |
+| v0.0.6, still picture | 15 of 15 | 97 ms (110 ms) |
+| v0.0.7, still picture | 15 of 15 | 86 ms (97 ms) |
+
+- Frames with the same `SystemRelativeTime` showed the same number in 475 of 475 pairs.
+- On a still screen each session delivers one frame and no more, so 50 ms without a new frame also means both are up to date.
+- **Simulation.** Two moments of the reported scene, the character moved by 12 pixels: v0.0.6's method left 16,880 wrong pixels (more than 8 levels off). The new fallback, which uses the HDR frame alone, gives the same picture whether or not anything moved.
+- Capturing in pairs changes nothing else: for frames of the same moment, the output was byte-identical to v0.0.6's until the fix for white squares below.
+- **Real game** (Umamusume under Auto HDR, 3840x2160, which draws a new picture 30 times a second), captured through its own window:
+  - Its two captures started about 20 ms apart in v0.0.6, so a new game picture often fell in between. In a test program that only captures, with 2.4 seconds in between, 9 of 18 came out with ghosting (roughly 4,000 to 21,000 pixels more than 16 levels off): the same pink patches and doubled hair, eyes and tail as in the report.
+  - One game picture (33 ms) apart is enough: 20 of 20 pairs combined that way had ghosting (median 13,168 wrong pixels). Pairs of the same moment had none, 20 of 20.
+  - **v0.0.7 got the same moment in 70 of 70 captures**, 12 of them with the processor kept busy. With the fix below, the last 12 had no wrong pixels at all.
+- **Real screen**, whether both pictures show the same screen update (60 a second):
+
+  | In front | v0.0.6's method | v0.0.7 |
+  |---|---|---|
+  | The desktop | 1 of 10 | **10 of 10** |
+  | The game, full-screen | 1 of 12 | **12 of 12** |
+
+- **The installed app** (v0.0.7, game full-screen in front, its character moving): 18 snips with Win+PrtScn, PrtScn and Win+Shift+S. All 18 used two pictures of the same moment, and none had ghosting or white squares.
+- **Why v0.0.6 rarely ghosted on this PC.** Seventeen full-screen snips taken with the v0.0.6 app were clean. In the test program, its two captures started about 20 ms apart only when nothing had been done since the previous one (0 of 12 matched). After making a snip's picture, as the app does every time, they started together (10 of 10 matched). So it depended on timing, which can differ from PC to PC. v0.0.7 compares the pictures' own times instead.
+
+**White squares in a game's light areas.** Found in the same captures: 7 to 9 clearly visible 16-pixel squares per picture, and about 12 more that were 8 levels off. Those squares were taken for SDR content inside the game and got the exact conversion, which clips the game's light colours to white. There were three causes:
+
+- One pixel exactly on an SDR level decided a square whose other pixels were all above SDR white. Pixels above SDR white now count against that.
+- A light lavender (0.997, 0.998, 1.06 x SDR white) is above white in blue only, so it counted as neither. It now counts as above white. ClearType fringes don't, because their other channels are far below white.
+- A flat grey can land exactly on an SDR level (about one in eight does). Small patches entirely inside an HDR region now join it, unless they hold exact SDR white.
+
+| Squares with the wrong conversion | Before | After |
+|---|---|---|
+| Six captures of the game (32,400 squares each) | 19 to 21 | **0** |
+
+Two 3840x2160 test pages, drawn as a browser draws an HDR surface (ClearType text with fringes, scaled photos, an HDR photo with a white label on it; light and dark), are unchanged outside the HDR photo, and the label stays white.
+
+**Where a selection starts and ends.** In the live test, a script pressed the mouse button and moved the mouse in the same instant. Four of its five selections started one mouse step late (about 165 pixels), because the overlay asked where the pointer was when it handled the click. It now uses the point stored in each mouse message. New tests send a hidden overlay the messages of such a drag while the real pointer is elsewhere. Rectangles, freeform lines and toolbar clicks all use the exact points, also on a monitor to the left of the main one. With the fix installed, five quick drags on the real overlay, in different directions and with the mouse still moving at both ends, gave exactly the intended area each time.
+
+**Memory.** One drawing effect's output was never released, once per redraw of the overlay on an HDR display. Each one kept the overlay's whole graphics device alive.
+
+| Overlay opened and closed on a 3840x2160 HDR picture | Threads | Private memory |
+|---|---|---|
+| v0.0.6 | +23 each time | +240 MB each time |
+| **v0.0.7** | no growth | no growth |
+
+After whole snips (capture, overlay, picture, PNG) the process returns to about 70 MB within 25 seconds (86 MB after the 18 live snips above).

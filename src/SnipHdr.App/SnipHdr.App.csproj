@@ -19,6 +19,10 @@
     <ProjectReference Include="..\SnipHdr.Platform\SnipHdr.Platform.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SnipHdr.App.Tests" />
+  </ItemGroup>
+
   <!-- HDR AVIF: libavif + libaom and SnipHDR's shim, built by native\build.ps1. -->
   <ItemGroup>
     <None Include="..\..\native\bin\*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" Visible="false" />

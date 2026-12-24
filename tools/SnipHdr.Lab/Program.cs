@@ -240,8 +240,14 @@ static int RepairDump(string[] options)
         "none" => _ => scaled,
         _ => _ => new ScRgbConverter(scale, hdrWhite: double.Parse(peakText, System.Globalization.CultureInfo.InvariantCulture)),
     };
+    // --alone: from the FP16 frame only, as the app does without an 8-bit frame of the same moment.
     var timer = Stopwatch.StartNew();
-    int rebuilt = HdrSurfaceRepair.Apply(MemoryMarshal.Cast<byte, ushort>(half), bgra, w, h, scaled, unscaled, output, out double? white, sdrOnly);
+    int rebuilt;
+    double? white;
+    if (options.Contains("--alone"))
+        bgra = HdrSurfaceRepair.ConvertAlone(MemoryMarshal.Cast<byte, ushort>(half), w, h, scaled, output, out white, out rebuilt, sdrOnly);
+    else
+        rebuilt = HdrSurfaceRepair.Apply(MemoryMarshal.Cast<byte, ushort>(half), bgra, w, h, scaled, unscaled, output, out white, sdrOnly);
     Console.WriteLine($"rebuilt {rebuilt:N0} of {(long)w * h:N0} pixels ({100.0 * rebuilt / ((long)w * h):0.00}%) in {timer.ElapsedMilliseconds} ms, white {peakText} (measured {white:0.##}x SDR white)");
     string name = OptionValue(options, "--name") ?? "repaired";
     File.WriteAllBytes(Path.Combine(dir, name + ".png"), PngEncoder.EncodeBgra(w, h, bgra));
@@ -306,8 +312,11 @@ static int Dump(string[] options)
     if (OptionValue(options, "--process") is { } process)
     {
         Process p = Process.GetProcessesByName(process).First(x => x.MainWindowHandle != IntPtr.Zero);
-        Save("window-fp16", GraphicsCapture.CaptureWindow(p.MainWindowHandle, true, TimeSpan.FromSeconds(3)));
-        Save("window-bgra8", GraphicsCapture.CaptureWindow(p.MainWindowHandle, false, TimeSpan.FromSeconds(3)));
+        CapturedPair pair = GraphicsCapture.CaptureWindowPair(p.MainWindowHandle, TimeSpan.FromSeconds(3));
+        Save("window-fp16", pair.Hdr);
+        if (pair.Sdr is { } windowSdr)
+            Save("window-bgra8", windowSdr);
+        Console.WriteLine($"window: both frames show the same moment: {pair.SameMoment}");
     }
 
     return 0;

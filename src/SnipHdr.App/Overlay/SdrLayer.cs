@@ -36,6 +36,9 @@ internal static class SdrLayer
             0, 0, s, 0,
             0, 0, 0, 1,
             0, 0, 0, 0);
-        dc.DrawImage(lift.Output, offset, null, InterpolationMode.NearestNeighbor, CompositeMode.SourceOver);
+        // Output hands out a new reference each time. One left behind keeps the whole graphics device alive: its
+        // driver threads and the full-screen textures, about 240 MB for every snip on a 4K HDR display.
+        using ID2D1Image lifted = lift.Output;
+        dc.DrawImage(lifted, offset, null, InterpolationMode.NearestNeighbor, CompositeMode.SourceOver);
     }
 }

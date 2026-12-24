@@ -153,6 +153,7 @@ internal static class SnipJobs
         long started = Stopwatch.GetTimestamp();
         IReadOnlyList<MonitorCapture> captures = ScreenSnapshot.CaptureAll(false, Program.Log);
         IReadOnlyList<SnipWindow> windows = WindowList.GetVisibleWindows();
+        LogCaptures(captures, $"warm-up: captured {captures.Count} monitor(s) and {windows.Count} windows", started);
         using (new SnipSession(captures, windows, settings.LastMode, new OverlayOptions { PickerFormat = settings.PickerFormat }))
         {
         }
@@ -201,7 +202,7 @@ internal static class SnipJobs
     {
         foreach (MonitorCapture c in captures)
             Program.Log($"{c.Monitor.GdiDeviceName}: {c.Frame.Width}x{c.Frame.Height} {(c.IsHdr ? $"HDR, SDR white {c.SdrWhiteScale * 80:0} nits" : "SDR")}, via {c.Method}"
-                + (c.IsHdr ? c.SdrFrame is null ? "; output converted from HDR" : "; output from Windows' 8-bit rendering" : ""));
+                + (c.IsHdr ? c.SdrFrame is null ? "; output made from the HDR frame alone" : "; output from Windows' 8-bit rendering of the same moment" : ""));
         Program.Log($"{summary} in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms"
             + (GraphicsCapture.BorderlessAccess is { } border ? $" (borderless capture: {border})" : ""));
     }

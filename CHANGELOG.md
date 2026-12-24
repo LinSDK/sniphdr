@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.0.7 (2026-12-24)
+
+### Fixed
+- **Ghosting on moving characters in Auto HDR games.** To make a snip, SnipHDR takes two pictures of the screen: the HDR picture and Windows' own standard-colour version of it. They could be a frame or more apart, so a character that blinked or moved in between was mixed from both: open eyes over closed ones, a second copy of a lock of hair, hot pink or red patches. SnipHDR now waits for two pictures of the same screen update, which Windows marks with the same time. If it can't get a matching pair, it makes the snip from the HDR picture alone, so two moments are never mixed. Snips take about as long as before.
+- **Memory leak on HDR displays.** Every Win+Shift+S left about 240 MB behind on a 4K display until SnipHDR was closed. After several dozen snips, SnipHDR used many gigabytes and new snips failed. The memory is now released when the overlay closes.
+- **White squares in light areas of Auto HDR games.** A few 16-pixel squares inside a game could be mistaken for part of an ordinary window, because a pixel or a flat grey in them happened to match an ordinary colour exactly. They got the wrong correction and stood out as small white squares, for example in Umamusume's light menus. They now get the same correction as the game around them. White text and labels on HDR photos and videos stay white.
+- **Selections that started slightly off.** If the mouse was already moving when you pressed or let go of the button, that corner of the selection could land a little further along. It now sits exactly where you pressed or let go.
+
+### Changed
+- **Less memory while idle.** SnipHDR hands a snip's memory back to Windows a few seconds after the snip instead of keeping it for the next one.
+- If no standard-colour picture is available, Auto HDR games in the snip now get their HDR correction too. Their bright areas used to be clipped to white.
+
+### Added
+- The log notes how much memory SnipHDR uses once it's idle after a snip, and whether the two pictures matched.
+
 ## v0.0.6 (2026-12-20)
 
 ### Fixed

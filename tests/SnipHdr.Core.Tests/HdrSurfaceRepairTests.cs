@@ -65,6 +65,36 @@ public class HdrSurfaceRepairTests
     }
 
     [Fact]
+    public void WithoutAnEightBitFrameEverythingComesFromTheHdrFrame()
+    {
+        // No 8-bit rendering of the same moment (the character moved in between): the picture is made from the HDR frame
+        // alone, so it can't show two moments. The game still gets the HDR conversion and SDR windows the exact one.
+        var (half, _, inGame) = Scene();
+
+        byte[] picture = HdrSurfaceRepair.ConvertAlone(half, 128, 96, Scaled, _ => Output, out double? white, out int rebuilt);
+
+        Assert.NotNull(white);
+        Assert.InRange(rebuilt, 64 * 64 * 99 / 100, 64 * 64);
+        for (int y = 0; y < 96; y++)
+        {
+            for (int x = 0; x < 128; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                for (int c = 0; c < 3; c++)
+                {
+                    byte got = picture[i + 2 - c];
+                    // A game pixel that happens to sit on SDR levels, at the game's edge, may keep the exact conversion.
+                    bool onLevels = Scaled.IsSdrLevel(half[i]) && Scaled.IsSdrLevel(half[i + 1]) && Scaled.IsSdrLevel(half[i + 2]);
+                    if (inGame(x, y) && !onLevels)
+                        Assert.Equal(Output.Map(half[i + c]), got);
+                    else if (!inGame(x, y))
+                        Assert.Equal(Scaled.Map(half[i + c]), got);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void PureSdrScreenIsUntouched()
     {
         var (half, windows, _) = Scene();
@@ -213,6 +243,92 @@ public class HdrSurfaceRepairTests
                 Assert.Equal(white.Map(half[i]), windows[i + 2]);
             }
         }
+    }
+
+    /// <summary>Paints part of the game from Scene() one colour (multiples of SDR white), as Windows renders a game: unscaled.</summary>
+    private static void PaintGame(ushort[] half, byte[] windows, int x0, int y0, int x1, int y1, double r, double g, double b)
+    {
+        for (int y = y0; y < y1; y++)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                half[i] = BitConverter.HalfToUInt16Bits((Half)(r * Scale));
+                half[i + 1] = BitConverter.HalfToUInt16Bits((Half)(g * Scale));
+                half[i + 2] = BitConverter.HalfToUInt16Bits((Half)(b * Scale));
+                windows[i] = Unscaled.Map(half[i + 2]);
+                windows[i + 1] = Unscaled.Map(half[i + 1]);
+                windows[i + 2] = Unscaled.Map(half[i]);
+            }
+        }
+    }
+
+    private static void AssertConverted(ushort[] half, byte[] windows, int x0, int y0, int x1, int y1, ScRgbConverter expected)
+    {
+        for (int y = y0; y < y1; y++)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                int i = (y * 128 + x) * 4;
+                Assert.Equal((x, y, expected.Map(half[i]), expected.Map(half[i + 1]), expected.Map(half[i + 2])),
+                    (x, y, windows[i + 2], windows[i + 1], windows[i]));
+            }
+        }
+    }
+
+    [Theory] // both measured in Umamusume: white 16-pixel squares in its light menus
+    [InlineData(false)] // light grey above white, where one darker pixel happens to sit on an SDR level
+    [InlineData(true)]  // lavender with a dashed line: only blue is above white, and brightness overall just below
+    public void LightTilesInAGameDontBecomeWhiteSquares(bool lavender)
+    {
+        // Anywhere in the game, its edge included. The exact conversion would clip these tiles to pure white.
+        var (half, windows, _) = Scene();
+        var white = new ScRgbConverter(Scale, hdrWhite: 1.29);
+        double onLevel = Transfer.ToLinear(246 / 255.0, TransferFunction.SrgbPiecewise);
+        foreach ((int x, int y) in new[] { (32, 16), (64, 32), (80, 64) })
+        {
+            if (lavender)
+            {
+                PaintGame(half, windows, x, y, x + 16, y + 16, 0.9967, 0.9975, 1.06);
+                PaintGame(half, windows, x, y + 6, x + 16, y + 10, 0.7109, 0.7204, 0.7122);
+            }
+            else
+            {
+                PaintGame(half, windows, x, y, x + 16, y + 16, 1.1069, 1.1069, 1.1069);
+                PaintGame(half, windows, x + 5, y + 9, x + 6, y + 10, onLevel, onLevel, onLevel);
+            }
+        }
+
+        HdrSurfaceRepair.Apply(half, windows, 128, 96, Scaled, Unscaled, _ => white, out _);
+
+        AssertConverted(half, windows, 32, 16, 96, 80, white);
+        Assert.True(windows[(20 * 128 + 34) * 4 + 2] < 250, "the light tile must not be clipped to white");
+    }
+
+    [Fact]
+    public void AFlatGreyOnAnSdrLevelInsideAGameIsRebuiltWithTheGame()
+    {
+        // About one flat grey in eight lands on an SDR level by chance. Alone, such a tile looks like SDR content.
+        var (half, windows, _) = Scene();
+        double grey = Transfer.ToLinear(186 / 255.0, TransferFunction.SrgbPiecewise);
+        PaintGame(half, windows, 48, 32, 64, 64, grey, grey, grey);
+
+        HdrSurfaceRepair.Apply(half, windows, 128, 96, Scaled, Unscaled, Output);
+
+        AssertConverted(half, windows, 32, 16, 96, 80, Output);
+    }
+
+    [Fact]
+    public void AWhiteLabelOnAnHdrPictureStaysWhite()
+    {
+        // The other way round: a browser's white label (exactly SDR white) in the middle of an HDR picture is SDR content.
+        var (half, windows, _) = Scene();
+        PaintGame(half, windows, 48, 32, 64, 48, 1, 1, 1);
+
+        HdrSurfaceRepair.Apply(half, windows, 128, 96, Scaled, Unscaled, Output);
+
+        AssertConverted(half, windows, 48, 32, 64, 48, Scaled);
+        Assert.Equal(255, windows[(40 * 128 + 56) * 4 + 2]);
     }
 
     [Fact]

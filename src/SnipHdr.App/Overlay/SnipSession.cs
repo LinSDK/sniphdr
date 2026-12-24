@@ -170,19 +170,19 @@ internal sealed class SnipSession : IDisposable
                 return 1;
 
             case Native.WM_MOUSEMOVE:
-                OnMouseMove();
+                OnMouseMove(MessagePoint(window, lParam));
                 return 0;
 
             case Native.WM_LBUTTONDOWN:
-                OnMouseDown(window);
+                OnMouseDown(window, MessagePoint(window, lParam));
                 return 0;
 
             case Native.WM_LBUTTONUP:
-                OnMouseUp();
+                OnMouseUp(MessagePoint(window, lParam));
                 return 0;
 
             case WM_RBUTTONUP when !_dragging && !_options.PlainFrame && _options.ContextMenu is not null:
-                Native.GetCursorPos(out Native.POINT clicked);
+                Native.POINT clicked = MessagePoint(window, lParam);
                 OpenContextMenu(window, clicked.X, clicked.Y);
                 return 0;
 
@@ -223,9 +223,20 @@ internal sealed class SnipSession : IDisposable
         return Native.DefWindowProc(window.Handle, message, wParam, lParam);
     }
 
-    private void OnMouseMove()
+    /// <summary>
+    /// The screen point a mouse message is about. By the time the message is handled, a moving pointer is already
+    /// further on, so asking where it is now would start a quick selection past the point where the button went down.
+    /// </summary>
+    private static Native.POINT MessagePoint(OverlayWindow window, IntPtr lParam) => new()
     {
-        Native.GetCursorPos(out _cursor);
+        // Relative to the window, and signed: a drag can go on over monitors to the left of it or above it.
+        X = window.Bounds.Left + (short)(long)lParam,
+        Y = window.Bounds.Top + (short)((long)lParam >> 16),
+    };
+
+    private void OnMouseMove(Native.POINT at)
+    {
+        _cursor = at;
         _pointerMoved |= _cursor.X != _openedAt.X || _cursor.Y != _openedAt.Y; // windows send a move when they appear
         if (_options.PlainFrame)
             return;
@@ -242,9 +253,9 @@ internal sealed class SnipSession : IDisposable
         RenderAll();
     }
 
-    private void OnMouseDown(OverlayWindow window)
+    private void OnMouseDown(OverlayWindow window, Native.POINT at)
     {
-        Native.GetCursorPos(out _cursor);
+        _cursor = at;
         if (_options.PlainFrame)
             return;
 
@@ -300,9 +311,9 @@ internal sealed class SnipSession : IDisposable
         }
     }
 
-    private void OnMouseUp()
+    private void OnMouseUp(Native.POINT at)
     {
-        Native.GetCursorPos(out _cursor);
+        _cursor = at;
         if (_pressedPart != ToolbarPart.None)
         {
             ToolbarPart pressed = _pressedPart;
@@ -648,7 +659,18 @@ internal sealed class SnipSession : IDisposable
         _picker.Dispose();
         _fonts.Dispose();
         _graphics.Dispose();
+        if (LeakedReferences > 0)
+            Program.Log($"overlay: {LeakedReferences} graphics reference(s) were not released; SnipHDR's memory use will grow with every snip");
     }
+
+    /// <summary>What the user picked; null while the overlay is open.</summary>
+    internal SnipOutcome? Outcome => _outcome;
+
+    /// <summary>The overlay's windows, one per monitor.</summary>
+    internal IReadOnlyList<IntPtr> Handles => _windows.ConvertAll(w => w.Handle);
+
+    /// <summary>Graphics references left after <see cref="Dispose"/>; must be 0 (see <see cref="GraphicsDevice.LeftoverReferences"/>).</summary>
+    internal int LeakedReferences => _graphics.LeftoverReferences;
 
     private static void RegisterClass(IntPtr instance)
     {

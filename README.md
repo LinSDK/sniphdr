@@ -115,7 +115,7 @@ The source is laid out like this:
 | `src/SnipHdr.Platform` | Screen capture, displays, encoders |
 | `native/` | libavif + libaom (built from source via vcpkg) and the AVIF shim |
 | `installer/` | Inno Setup script and the release build |
-| `tests/`, `tools/` | Unit tests; the measurement lab used for the validation report |
+| `tests/`, `tools/` | Unit tests, capture and overlay tests (they use the graphics card; nothing appears on screen); the measurement lab used for the validation report |
 | `docs/` | [Validation report](docs/validation-report.md) and comparison images |
 
 You need:
